@@ -15,6 +15,23 @@ describe('sourceHostErrorResponse', () => {
     });
   });
 
+  it('maps a glab 401 on a mutation to a permission message naming the project and host', () => {
+    expect(
+      sourceHostErrorResponse(glab('glab: 401 Unauthorized (HTTP 401)'), { action: 'mutation', path: 'team/app' }),
+    ).toEqual({
+      success: false,
+      error:
+        'GitLab refused this action: your account may not have permission on team/app ' +
+        '(check `glab auth status --hostname gl.corp`).',
+    });
+  });
+
+  it('keeps the login message for a glab 401 on a read path', () => {
+    expect(sourceHostErrorResponse(glab('(HTTP 401)'), { action: 'read' }).error).toBe(
+      'glab is not logged in to gl.corp. Run `glab auth login --hostname gl.corp`.',
+    );
+  });
+
   it.each([403, 404])('maps a glab %i to a project access message', (status) => {
     expect(sourceHostErrorResponse(glab(`glab: nope (HTTP ${status})`)).error).toBe(
       'Project not found, or your glab login for gl.corp cannot access it. Check `glab auth status --hostname gl.corp`.',

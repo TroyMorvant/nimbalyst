@@ -6,6 +6,7 @@
  */
 
 import type { RepoCapabilities } from './GhApiService';
+import type { ProviderId } from '../../shared/sourceHost';
 
 export interface PrPermissions {
   viewerLogin: string | null;
@@ -26,6 +27,26 @@ export interface PrPermissionInputs {
   /** Normalized: true = mergeable, false = conflicting, null = unknown. */
   mergeable: boolean | null;
   mergeableState: string | null;
+  /**
+   * The host's own per-change answer to "may the viewer merge this?", when it
+   * gives one (GitLab single MR `user.can_merge`). Overrides the repo-level
+   * write-access check; null or absent falls back to it.
+   */
+  viewerCanMerge?: boolean | null;
+}
+
+/**
+ * GitLab's single-MR `user.can_merge`, which accounts for protected-branch
+ * rules (by default only Maintainers may merge) that project access levels do
+ * not. Null when absent (list rows) and always null for GitHub, whose raw
+ * `user` is the PR author.
+ */
+export function viewerCanMergeOf(provider: ProviderId, raw: unknown): boolean | null {
+  if (provider !== 'gitlab' || !raw || typeof raw !== 'object') return null;
+  const user = (raw as { user?: unknown }).user;
+  if (!user || typeof user !== 'object') return null;
+  const canMerge = (user as { can_merge?: unknown }).can_merge;
+  return typeof canMerge === 'boolean' ? canMerge : null;
 }
 
 export function computePrPermissions(
@@ -34,7 +55,8 @@ export function computePrPermissions(
 ): PrPermissions {
   const canWrite = caps.permissions.push || caps.permissions.maintain || caps.permissions.admin;
   const isOpen = pr.state === 'open';
-  const canMerge = canWrite && isOpen && !pr.isDraft;
+  const mayMerge = pr.viewerCanMerge ?? canWrite;
+  const canMerge = mayMerge && isOpen && !pr.isDraft;
 
   // Anyone with read access can submit a review, but GitHub forbids approving
   // your own PR — hide Approve when the viewer authored it.

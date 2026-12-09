@@ -195,7 +195,10 @@ export function registerGithubIssueHandlers(): void {
           number,
           error,
         });
-        return sourceHostErrorResponse(error);
+        return sourceHostErrorResponse(error, {
+          action: "mutation",
+          path: repo?.path ?? "",
+        });
       }
     }
   );
@@ -228,7 +231,10 @@ export function registerGithubIssueHandlers(): void {
           state,
           error,
         });
-        return sourceHostErrorResponse(error);
+        return sourceHostErrorResponse(error, {
+          action: "mutation",
+          path: repo?.path ?? "",
+        });
       }
     }
   );

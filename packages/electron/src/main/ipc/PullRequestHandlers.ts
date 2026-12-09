@@ -28,7 +28,12 @@ import {
   type MergeMethod,
   type ReviewThreadsResult,
 } from '../services/GhApiService';
-import { computePrPermissions, mergeableStateOf, type PrPermissions } from '../services/prPermissions';
+import {
+  computePrPermissions,
+  mergeableStateOf,
+  viewerCanMergeOf,
+  type PrPermissions,
+} from '../services/prPermissions';
 import { GitWorktreeService } from '../services/GitWorktreeService';
 import { createWorktreeStore, type Worktree } from '../services/WorktreeStore';
 import { gitOperationLock } from '../services/GitOperationLock';
@@ -577,6 +582,7 @@ export function registerPullRequestHandlers(): void {
           authorLogin: pr.authorLogin,
           mergeable,
           mergeableState,
+          viewerCanMerge: viewerCanMergeOf(repo.provider, pr.raw),
         });
         return { success: true, data };
       } catch (error: unknown) {
@@ -609,7 +615,7 @@ export function registerPullRequestHandlers(): void {
         return { success: true, data: { ok: true } };
       } catch (error: unknown) {
         logger.error('pr:approve failed', { repo, number, error });
-        return sourceHostErrorResponse(error);
+        return sourceHostErrorResponse(error, { action: 'mutation', path: repo?.path ?? '' });
       }
     },
   );
@@ -634,7 +640,7 @@ export function registerPullRequestHandlers(): void {
         return { success: true, data: { ok: true } };
       } catch (error: unknown) {
         logger.error('pr:comment failed', { repo, number, error });
-        return sourceHostErrorResponse(error);
+        return sourceHostErrorResponse(error, { action: 'mutation', path: repo?.path ?? '' });
       }
     },
   );
@@ -674,7 +680,7 @@ export function registerPullRequestHandlers(): void {
         return { success: true, data: { merged: result.merged, sha: result.sha } };
       } catch (error: unknown) {
         logger.error('pr:merge failed', { repo, number, method, error });
-        return sourceHostErrorResponse(error);
+        return sourceHostErrorResponse(error, { action: 'mutation', path: repo?.path ?? '' });
       }
     },
   );

@@ -73,8 +73,11 @@ vi.mock('../../services/GithubServices', async (importOriginal) => ({
 vi.mock('../../services/PrTrackerLifecycle', () => ({ applyPrMergeToTrackers: vi.fn() }));
 vi.mock('../../services/GithubPrOverlayService', () => ({ getGithubPrOverlayService: vi.fn() }));
 vi.mock('../../services/prReviewSessionRecovery', () => ({ findPrReviewSessionIds: vi.fn() }));
+vi.mock('../../services/GithubIssueAdoptionService', () => ({ getGithubIssueAdoptionService: vi.fn() }));
+vi.mock('../../services/GithubIssueOverlayService', () => ({ getGithubIssueOverlayService: vi.fn() }));
 
 import { registerPullRequestHandlers } from '../PullRequestHandlers';
+import { registerGithubIssueHandlers } from '../GithubIssueHandlers';
 import { ghCliDetector } from '../../services/GhCliDetector';
 import { glabCliDetector } from '../../services/GlabCliDetector';
 import { getProviderRegistry } from '../../services/GithubServices';
@@ -102,6 +105,7 @@ function invoke(channel: string, ...args: unknown[]) {
 describe('PullRequestHandlers source-host routing', () => {
   beforeAll(() => {
     registerPullRequestHandlers();
+    registerGithubIssueHandlers();
   });
 
   beforeEach(() => {
@@ -333,5 +337,69 @@ describe('PullRequestHandlers source-host routing', () => {
     vi.spyOn(getProviderRegistry(), 'getProvider').mockReturnValue({ fetchChangeRefspec: () => 'r' } as never);
     const res = await invoke('pr:open-worktree', '/workspace', repo, 4);
     expect(res.error).toBe('glab is not logged in to gl.corp. Run `glab auth login --hostname gl.corp`.');
+  });
+  it.each([
+    ['pr:merge', ['ws1', { provider: 'gitlab', host: 'gl.corp', path: 'team/app' }, 4, 'merge']],
+    ['pr:approve', ['ws1', { provider: 'gitlab', host: 'gl.corp', path: 'team/app' }, 4]],
+    ['pr:comment', ['ws1', { provider: 'gitlab', host: 'gl.corp', path: 'team/app' }, 4, 'hi']],
+  ])('%s maps a glab 401 to a permission message, not a login prompt', async (channel, args) => {
+    const refused = new GlabApiError('glab api failed', { stderr: '(HTTP 401)', exitCode: 1, hostname: 'gl.corp' });
+    vi.spyOn(getProviderRegistry(), 'getProvider').mockReturnValue({
+      mergePullRequest: vi.fn().mockRejectedValue(refused),
+      approvePullRequest: vi.fn().mockRejectedValue(refused),
+      commentOnPullRequest: vi.fn().mockRejectedValue(refused),
+    } as never);
+    const res = await invoke(channel, ...args);
+    expect(res.error).toBe(
+      'GitLab refused this action: your account may not have permission on team/app ' +
+        '(check `glab auth status --hostname gl.corp`).',
+    );
+  });
+
+  it('pr:get keeps the login message for a glab 401', async () => {
+    const refused = new GlabApiError('glab api failed', { stderr: '(HTTP 401)', exitCode: 1, hostname: 'gl.corp' });
+    vi.spyOn(getProviderRegistry(), 'getProvider').mockReturnValue({
+      getPullRequest: vi.fn().mockRejectedValue(refused),
+    } as never);
+    const res = await invoke('pr:get', 'ws1', { provider: 'gitlab', host: 'gl.corp', path: 'team/app' }, 4);
+    expect(res.error).toBe('glab is not logged in to gl.corp. Run `glab auth login --hostname gl.corp`.');
+  });
+
+  it.each([
+    ['issue:comment', 'commentOnIssue', ['/ws', { provider: 'gitlab', host: 'gl.corp', path: 'team/app' }, 4, 'hi']],
+    ['issue:set-state', 'setIssueState', ['/ws', { provider: 'gitlab', host: 'gl.corp', path: 'team/app' }, 4, 'closed']],
+  ])('%s maps a glab 401 to a permission message', async (channel, method, args) => {
+    const refused = new GlabApiError('glab api failed', { stderr: '(HTTP 401)', exitCode: 1, hostname: 'gl.corp' });
+    vi.spyOn(getProviderRegistry(), 'getProvider').mockReturnValue({
+      [method as string]: vi.fn().mockRejectedValue(refused),
+    } as never);
+    const res = await invoke(channel, ...(args as unknown[]));
+    expect(res.error).toBe(
+      'GitLab refused this action: your account may not have permission on team/app ' +
+        '(check `glab auth status --hostname gl.corp`).',
+    );
+  });
+  it('pr:permissions for gitlab uses the MR user.can_merge over project push access', async () => {
+    const repo = { provider: 'gitlab', host: 'gl.corp', path: 'team/app' };
+    mocks.getByNumber.mockResolvedValue({
+      state: 'open',
+      isDraft: false,
+      authorLogin: 'a',
+      mergeable: 'mergeable',
+      raw: { detailed_merge_status: 'mergeable', user: { can_merge: false } },
+    });
+    vi.spyOn(getProviderRegistry(), 'getProvider').mockReturnValue({
+      getRepoCapabilities: vi.fn().mockResolvedValue({
+        viewerLogin: 'me',
+        permissions: { admin: false, maintain: false, push: true, triage: true, pull: true },
+        allowSquashMerge: true,
+        allowMergeCommit: true,
+        allowRebaseMerge: false,
+        deleteBranchOnMerge: false,
+      }),
+    } as never);
+    const res = await invoke('pr:permissions', 'ws1', repo, 4);
+    expect(res.success).toBe(true);
+    expect(res.data.canMerge).toBe(false);
   });
 });

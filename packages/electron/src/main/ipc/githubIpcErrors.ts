@@ -12,7 +12,15 @@ export function errorResponse(error: unknown): IPCResponse<never> {
   return { success: false, error: message };
 }
 
-function glabErrorResponse(error: GlabApiError): IPCResponse<never> {
+/**
+ * What the failing call was doing. GitLab answers 401 both for a missing login
+ * and for "you may not do this" on a mutation (e.g. accepting a merge request
+ * under branch protection), so mutation handlers pass `action: 'mutation'` and
+ * the project path to get a permission message instead of a login prompt.
+ */
+export type SourceHostErrorContext = { action: 'read' } | { action: 'mutation'; path: string };
+
+function glabErrorResponse(error: GlabApiError, context?: SourceHostErrorContext): IPCResponse<never> {
   const stderr = error.stderr.trim();
   const host = error.hostname;
   // spawnGlabApi reports a missing binary as exitCode null with the spawn
@@ -21,6 +29,14 @@ function glabErrorResponse(error: GlabApiError): IPCResponse<never> {
     return {
       success: false,
       error: 'glab is not installed. Install it from https://gitlab.com/gitlab-org/cli#installation.',
+    };
+  }
+  if (error.status === 401 && context?.action === 'mutation') {
+    return {
+      success: false,
+      error:
+        `GitLab refused this action: your account may not have permission on ${context.path} ` +
+        `(check \`glab auth status --hostname ${host}\`).`,
     };
   }
   if (error.status === 401) {
@@ -40,8 +56,11 @@ function glabErrorResponse(error: GlabApiError): IPCResponse<never> {
   return { success: false, error: `${error.message}: ${stderr || `exit ${error.exitCode}`}` };
 }
 
-export function sourceHostErrorResponse(error: unknown): IPCResponse<never> {
-  if (error instanceof GlabApiError) return glabErrorResponse(error);
+export function sourceHostErrorResponse(
+  error: unknown,
+  context?: SourceHostErrorContext,
+): IPCResponse<never> {
+  if (error instanceof GlabApiError) return glabErrorResponse(error, context);
   if (!(error instanceof GhApiError)) return errorResponse(error);
 
   const stderr = error.stderr.trim();

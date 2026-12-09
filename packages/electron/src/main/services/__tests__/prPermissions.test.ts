@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { computePrPermissions, mergeableStateOf, type PrPermissionInputs } from '../prPermissions';
+import {
+  computePrPermissions,
+  mergeableStateOf,
+  viewerCanMergeOf,
+  type PrPermissionInputs,
+} from '../prPermissions';
 import type { RepoCapabilities } from '../GhApiService';
 
 function caps(overrides: Partial<RepoCapabilities> = {}): RepoCapabilities {
@@ -129,5 +134,37 @@ describe('mergeableStateOf', () => {
     [{ detailed_merge_status: 'checking' }, 'checking'],
   ])('maps %j to %s', (raw, expected) => {
     expect(mergeableStateOf(raw)).toBe(expected);
+  });
+});
+
+describe('viewerCanMergeOf', () => {
+  it.each([
+    ['gitlab', { user: { can_merge: true } }, true],
+    ['gitlab', { user: { can_merge: false } }, false],
+    ['gitlab', { user: {} }, null],
+    ['gitlab', {}, null],
+    ['gitlab', undefined, null],
+    ['gitlab', { user: { can_merge: 'yes' } }, null],
+    // GitHub's raw `user` is the PR author; it never decides merge access.
+    ['github', { user: { can_merge: false } }, null],
+  ] as const)('%s raw %j -> %s', (provider, raw, expected) => {
+    expect(viewerCanMergeOf(provider, raw)).toBe(expected);
+  });
+});
+
+describe('computePrPermissions with viewerCanMerge', () => {
+  const developer = { admin: false, maintain: false, push: true, triage: true, pull: true };
+  const reporter = { admin: false, maintain: false, push: false, triage: true, pull: true };
+
+  it.each([
+    ['push access, GitLab says no', developer, false, {}, false],
+    ['no push access, GitLab says yes', reporter, true, {}, true],
+    ['GitLab says yes but the MR is a draft', developer, true, { isDraft: true }, false],
+    ['GitLab says yes but the MR is merged', developer, true, { state: 'merged' as const }, false],
+    ['field absent: falls back to push access', developer, null, {}, true],
+    ['field absent, no push access', reporter, null, {}, false],
+  ])('%s', (_label, permissions, viewerCanMerge, prOverrides, expected) => {
+    const result = computePrPermissions(caps({ permissions }), pr({ ...prOverrides, viewerCanMerge }));
+    expect(result.canMerge).toBe(expected);
   });
 });
