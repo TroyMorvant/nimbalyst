@@ -39,6 +39,19 @@ export class RendererGhCliService {
     return response.data;
   }
 
+  /** Clear the provider's main-process status cache for a host and re-probe (`pr:cli-refresh-status`). */
+  async refreshStatusFor(provider: ProviderId, host: string): Promise<GhCliStatus> {
+    if (!window.electronAPI) {
+      throw new Error('electronAPI not available');
+    }
+
+    const response = await window.electronAPI.prCliRefreshStatus(provider, host);
+    if (!response.success || !response.data) {
+      throw new Error(response.error || 'Failed to refresh CLI status');
+    }
+    return response.data;
+  }
+
   async refreshStatus(): Promise<GhCliStatus> {
     if (!window.electronAPI) {
       throw new Error('electronAPI not available');

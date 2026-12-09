@@ -4,6 +4,7 @@ import { getDatabase } from '../database/initialize';
 import { getEffectiveGhAccount, getSourceHostOverride } from '../utils/store';
 import { GhApiService } from './GhApiService';
 import { ghCliDetector } from './GhCliDetector';
+import { glabCliDetector } from './GlabCliDetector';
 import { GitStatusService } from './GitStatusService';
 import { ProviderRegistry } from './sourceHost/ProviderRegistry';
 import { resolveSshHostAlias } from './sourceHost/sshHostAlias';
@@ -53,7 +54,7 @@ export function getProviderRegistry(): ProviderRegistry {
     providerRegistry = new ProviderRegistry({
       detectRemote: (workspacePath) => gitStatusService.detectSourceRemote(workspacePath),
       getOverride: getSourceHostOverride,
-      probes: { github: ghCliDetector },
+      probes: { github: ghCliDetector, gitlab: glabCliDetector },
       resolveSshHost: resolveSshHostAlias,
       // Built on first use: GhApiService needs the database, which may not
       // be initialized when the registry is first asked to resolve.

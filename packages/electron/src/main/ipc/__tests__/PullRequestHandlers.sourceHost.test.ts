@@ -76,6 +76,7 @@ vi.mock('../../services/prReviewSessionRecovery', () => ({ findPrReviewSessionId
 
 import { registerPullRequestHandlers } from '../PullRequestHandlers';
 import { ghCliDetector } from '../../services/GhCliDetector';
+import { glabCliDetector } from '../../services/GlabCliDetector';
 import { getProviderRegistry } from '../../services/GithubServices';
 
 /** A child that writes `stdout`, then exits with `code` and closes on the next tick. */
@@ -219,10 +220,32 @@ describe('PullRequestHandlers source-host routing', () => {
     expect(res.error).toMatch(/Invalid source-host repo/);
   });
 
-  it('pr:cli-status for gitlab reports not installed without spawning', async () => {
-    const res = await invoke('pr:cli-status', 'gitlab', 'gitlab.com');
-    expect(res).toEqual({ success: true, data: { installed: false, authed: false } });
-    expect(mocks.spawn).not.toHaveBeenCalled();
+  it('pr:cli-status for gitlab returns the glab detector status for that host', async () => {
+    const status = { installed: true, version: '1.97.0', authed: true, host: 'gl.corp', user: 'synthuser' };
+    const getStatus = vi.spyOn(glabCliDetector, 'getStatus').mockResolvedValue(status);
+    const res = await invoke('pr:cli-status', 'gitlab', 'gl.corp');
+    expect(getStatus).toHaveBeenCalledWith('gl.corp');
+    expect(res).toEqual({ success: true, data: status });
+  });
+
+  it('pr:cli-refresh-status clears the glab cache for the host before re-probing', async () => {
+    const status = { installed: true, version: '1.97.0', authed: false, host: 'gl.corp' };
+    const clear = vi.spyOn(glabCliDetector, 'clearCache');
+    vi.spyOn(glabCliDetector, 'getStatus').mockResolvedValue(status);
+    const ghClear = vi.spyOn(ghCliDetector, 'clearCache');
+    const res = await invoke('pr:cli-refresh-status', 'gitlab', 'gl.corp');
+    expect(clear).toHaveBeenCalledWith('gl.corp');
+    expect(ghClear).not.toHaveBeenCalled();
+    expect(res).toEqual({ success: true, data: status });
+  });
+
+  it('pr:cli-refresh-status for github clears the gh cache and rejects an invalid host', async () => {
+    const status = { installed: true, authed: true, host: 'github.com' };
+    const ghClear = vi.spyOn(ghCliDetector, 'clearCache');
+    vi.spyOn(ghCliDetector, 'getStatus').mockResolvedValue(status);
+    expect(await invoke('pr:cli-refresh-status', 'github', 'github.com')).toEqual({ success: true, data: status });
+    expect(ghClear).toHaveBeenCalledTimes(1);
+    expect((await invoke('pr:cli-refresh-status', 'gitlab', '-x')).success).toBe(false);
   });
 
   it('pr:cli-status for a GitHub Enterprise host reports auth for that host', async () => {

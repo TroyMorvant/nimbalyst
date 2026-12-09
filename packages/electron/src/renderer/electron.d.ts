@@ -1801,6 +1801,10 @@ interface ElectronAPI {
     provider: SourceHostProviderId,
     host: string,
   ) => Promise<{ success: boolean; error?: string; data?: GhCliStatus }>;
+  prCliRefreshStatus: (
+    provider: SourceHostProviderId,
+    host: string,
+  ) => Promise<{ success: boolean; error?: string; data?: GhCliStatus }>;
 
   // PR review panel — GitHub API (Phase C of issue #307)
   prDetectRemote: (workspacePath: string) => Promise<{

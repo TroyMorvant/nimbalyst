@@ -2,7 +2,7 @@
  * PullRequestHandlers - IPC handlers for the integrated PR review panel.
  *
  * Covers:
- *   * CLI status probes (`pr:cli-status`, `pr:gh-status`, `pr:gh-refresh-status`)
+ *   * CLI status probes (`pr:cli-status`, `pr:cli-refresh-status`, `pr:gh-status`, `pr:gh-refresh-status`)
  *   * Source-host resolution (`pr:detect-remote`, `source-host:resolve`,
  *     `source-host:get-override`, `source-host:set-override`)
  *   * PR cache reads + GitHub fetches via `gh api`:
@@ -21,6 +21,7 @@ import { createGit } from '../services/gitClient';
 import log from 'electron-log/main';
 import { safeHandle, safeOn } from '../utils/ipcRegistry';
 import { ghCliDetector, type GhCliStatus } from '../services/GhCliDetector';
+import { glabCliDetector } from '../services/GlabCliDetector';
 import {
   type ListFilters,
   type TimelineEntry,
@@ -110,12 +111,11 @@ function providerFor(repo: RepoRef): SourceHostProvider {
  * CLI install/auth status for a provider on a host. GitHub reuses the cached
  * `gh` status and, for any host other than github.com, asks `gh` whether it is
  * logged in there; the github.com user is dropped because it may not be the
- * account on that host. There is no GitLab provider yet, so GitLab reports
- * not installed without spawning anything.
+ * account on that host. GitLab reports `glab` status for the host.
  */
 async function getCliStatus(provider: ProviderId, host: string): Promise<GhCliStatus> {
-  if (provider !== 'github') {
-    return { installed: false, authed: false };
+  if (provider === 'gitlab') {
+    return glabCliDetector.getStatus(host);
   }
   const status = await ghCliDetector.getStatus();
   if (host.toLowerCase() === 'github.com' || !status.installed) {
@@ -152,6 +152,23 @@ export function registerPullRequestHandlers(): void {
         return { success: true, data: await getCliStatus(provider, host) };
       } catch (error: unknown) {
         logger.error('pr:cli-status failed', error);
+        return errorResponse(error);
+      }
+    },
+  );
+
+  safeHandle(
+    'pr:cli-refresh-status',
+    async (_event, provider: unknown, host: unknown): Promise<IPCResponse<GhCliStatus>> => {
+      try {
+        if (!isProviderId(provider) || !isValidSourceHost(host)) {
+          throw new Error(`Invalid provider or host: ${String(provider)} ${String(host)}`);
+        }
+        if (provider === 'gitlab') glabCliDetector.clearCache(host);
+        else ghCliDetector.clearCache();
+        return { success: true, data: await getCliStatus(provider, host) };
+      } catch (error: unknown) {
+        logger.error('pr:cli-refresh-status failed', error);
         return errorResponse(error);
       }
     },

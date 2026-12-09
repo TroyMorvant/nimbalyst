@@ -1622,6 +1622,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   ghCliStatus: () => ipcRenderer.invoke('pr:gh-status'),
   ghCliRefreshStatus: () => ipcRenderer.invoke('pr:gh-refresh-status'),
   prCliStatus: (provider: ProviderId, host: string) => ipcRenderer.invoke('pr:cli-status', provider, host),
+  prCliRefreshStatus: (provider: ProviderId, host: string) =>
+    ipcRenderer.invoke('pr:cli-refresh-status', provider, host),
   onGhCliStatusChanged: (callback: (status: GhCliStatus) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, status: GhCliStatus) => callback(status);
     ipcRenderer.on('pr:gh-status-changed', handler);

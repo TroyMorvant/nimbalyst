@@ -132,8 +132,9 @@ export function CliOnboardingBanner({
       );
     }
     recheck = async () => {
-      // `gh` keeps a short-lived status cache in the main process; clear it first.
+      // The CLI detectors keep a short-lived status cache in the main process; clear the right one first.
       if (repo.provider === 'github') await getGhCliService().refreshStatus();
+      else await getGhCliService().refreshStatusFor(repo.provider, repo.host);
       await loadCliStatus(workspacePath, repo);
     };
   } else {
