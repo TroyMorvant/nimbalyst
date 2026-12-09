@@ -16,7 +16,7 @@ Goal: **full parity with the GitHub integration for GitLab**, built as a provide
 - One provider-neutral code path: services, IPC, renderer and tracker code talk to a `SourceHostProvider` interface, not to GitHub types.
 - The provider is selected per workspace from the remote's host.
 - No behavior regression for GitHub users; existing cached data and tracker items keep working.
-- Shippable upstream as a sequence of reviewable PRs.
+- Kept separable into reviewable milestones, so it could go upstream later if the user chooses.
 
 ## Non-goals
 
@@ -133,13 +133,16 @@ User picked (1) because the aim includes upstreaming.
 - New bundled `gitlab-issues-importer` extension (sibling, URN scheme `gitlab://host/path#iid`), same SDK importer RPCs, spawning `glab`. Keeping it separate avoids changing the existing extension's manifest/URN contract.
 - project-graph: `gitlabAdapter` / `gitlabSource` alongside the GitHub ones, node types `gitlab-mr` / `gitlab-issue`, chosen by the workspace provider.
 - How extensions learn the provider: a new read-only extension-host API (in `extension-sdk`) returns the workspace's resolved `RepoRef` (or `unresolved`/`none`) from the main-process `ProviderRegistry`, so extensions honor the override and never disagree with the app. Both importers and project-graph use it instead of parsing `git remote -v` / `gh repo view` themselves. This SDK addition lands in delivery step 1 so step 4 can depend on it. (Builder-check decision: one source of truth beats re-detecting in each extension.)
-- Builtin type catalog: `packages/tracker-builtins` builds `builtinCatalog.json` from the builtin YAMLs and is consumed by the collab worker (per its package description). The new `gitlab-mr` / `gitlab-issue` types will appear in that catalog; no collab-server code changes are planned, but this is noted in the upstream PR. Both types are `sharing: personal`, like the GitHub ones.
+- Builtin type catalog: `packages/tracker-builtins` builds `builtinCatalog.json` from the builtin YAMLs and is consumed by the collab worker (per its package description). The new `gitlab-mr` / `gitlab-issue` types will appear in that catalog; no collab-server code changes are planned, but it would need noting if this is ever sent upstream. Both types are `sharing: personal`, like the GitHub ones.
 
 ### Agent prompts
 
 - `DocumentContextService` and `prFormat` review prompts emit `glab mr view/diff` and `glab issue view` (with `-R host/path`) for GitLab.
 
-### Delivery (each a separate upstream PR, each passing the gate)
+### Delivery (milestones on the fork branch, each passing the gate)
+
+User decision (2026-12-09): no upstream PR and no comment on #1488 unless the user explicitly asks. Work lands as commits on `feature/gitlab-provider` in the fork. The milestones below are still kept separable so they could become upstream PRs later.
+
 
 1. Neutral refactor, no GitLab: interface, `RepoRef`, multi-segment remote parsing, `--hostname` (fixes GHE), provider resolution with lazy CLI calls for unresolved hosts (button stays visible), neutral renderer naming. GitHub behavior otherwise unchanged.
 2. GitLab provider + PR/MR mode (main + renderer + migration + worktree).
@@ -147,7 +150,6 @@ User picked (1) because the aim includes upstreaming.
 4. `gitlab-issues-importer` extension and project-graph GitLab sources.
 5. Agent prompts, help/walkthrough/docs (`FEATURE_INVENTORY.md`), e2e with a `mock-glab` fixture mirroring `e2e/_fixtures/mock-gh`.
 
-Before PR 1 is opened upstream, comment on #1488 with this plan (the contributing guide asks to discuss substantial changes on an issue first).
 
 ### Testing
 
@@ -158,11 +160,11 @@ Before PR 1 is opened upstream, comment on #1488 with this plan (the contributin
 
 ### GitHub Enterprise
 
-In scope: delivery step 1 routes every `gh` call to the remote's host via `--hostname`, so GHE API calls stop going to github.com. Out of scope: the other github.com-only GitHub paths (overlay URL validation in `GithubPrOverlayService.ts:59` and its issue twin, GitHub URL builders, the GitHub importer's `parseGithubRemote`, `GH_TOKEN` vs `GH_ENTERPRISE_TOKEN` for pinned accounts). These are pre-existing limitations, unchanged by this work, and are listed in the PR 1 description as follow-ups. The GitLab side handles any host from the start. (Builder-check decision: the user asked for GitLab parity, not GHE.)
+In scope: delivery step 1 routes every `gh` call to the remote's host via `--hostname`, so GHE API calls stop going to github.com. Out of scope: the other github.com-only GitHub paths (overlay URL validation in `GithubPrOverlayService.ts:59` and its issue twin, GitHub URL builders, the GitHub importer's `parseGithubRemote`, `GH_TOKEN` vs `GH_ENTERPRISE_TOKEN` for pinned accounts). These are pre-existing limitations, unchanged by this work, and are recorded as follow-ups. The GitLab side handles any host from the start. (Builder-check decision: the user asked for GitLab parity, not GHE.)
 
 ### Planning scope
 
-The implementation plan covers all five steps, because the goal is a working GitLab integration in the fork regardless of upstream timing. Upstream PRs go out in order; if the maintainer's reply on #1488 reshapes something, the plan for later steps is revised then. (Builder-check decision.)
+The implementation plan covers all five milestones; the goal is a working GitLab integration in the fork. (Builder-check decision.)
 
 ## Left to the builder
 
