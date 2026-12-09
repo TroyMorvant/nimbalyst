@@ -389,6 +389,37 @@ describe('GlabApiService', () => {
       await expect(service.mergePullRequest('ws', REPO, 5, 'merge')).rejects.toThrow('405 Method Not Allowed');
     });
 
+    it('explains a merge refusal with the refetched detailed_merge_status, bypassing the cache', async () => {
+      routeExact([
+        [`${P}/merge_requests/5`, { stdout: JSON.stringify(mrJson(5, 'opened')) }],
+      ]);
+      await service.getPullRequest('ws', REPO, 5); // cache the MR as mergeable
+      routeExact([
+        [`${P}/merge_requests/5/merge`, {
+          stdout: JSON.stringify({ message: '405 Method Not Allowed' }),
+          stderr: 'PUT https://gitlab.example/api/v4/x: 405 (HTTP 405)',
+          exitCode: 1,
+        }],
+        [`${P}/merge_requests/5`, { stdout: JSON.stringify(mrJson(5, 'opened', { detailed_merge_status: 'not_approved' })) }],
+      ]);
+      await expect(service.mergePullRequest('ws', REPO, 5, 'merge')).rejects.toThrow(
+        '405 Method Not Allowed. Merge blocked by GitLab: approvals required (not_approved)',
+      );
+    });
+
+    it('keeps GitLab message text when the refetch after a merge refusal fails', async () => {
+      routeExact([
+        [`${P}/merge_requests/5/merge`, {
+          stdout: JSON.stringify({ message: '422 Unprocessable' }),
+          stderr: '(HTTP 422)',
+          exitCode: 1,
+        }],
+        [`${P}/merge_requests/5`, { stdout: '{"message":"500"}', stderr: '(HTTP 500)', exitCode: 1 }],
+      ]);
+      const error = await service.mergePullRequest('ws', REPO, 5, 'merge').catch((e: Error) => e);
+      expect((error as Error).message).toBe('422 Unprocessable');
+    });
+
     it('approve with a body approves then posts a note', async () => {
       routeSpawns([[`${P}/merge_requests/5/`, { stdout: '{}' }]]);
       await service.approvePullRequest('ws', REPO, 5, 'LGTM');

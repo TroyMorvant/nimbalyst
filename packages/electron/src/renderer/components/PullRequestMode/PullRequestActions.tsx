@@ -160,7 +160,9 @@ export function PullRequestActions({
   const mergeTitle = mergeBlocked
     ? 'Resolve conflicts before merging'
     : perms.mergeableState === 'blocked'
-      ? 'Branch protection may block this merge'
+      ? repo.provider === 'gitlab'
+        ? 'GitLab may block this merge (approvals, pipeline or discussions)'
+        : 'Branch protection may block this merge'
       : `Merge ${prRef} into ${pr.baseRef}`;
 
   return (

@@ -59,6 +59,7 @@ import {
   mapMergeRequestToRow,
   mapNoteToTimeline,
   mapStateEventToRow,
+  describeMergeBlock,
   type GlabCommit,
   type GlabDiff,
   type GlabDiscussion,
@@ -517,6 +518,23 @@ export class GlabApiService implements SourceHostProvider {
     }
   }
 
+  /**
+   * GitLab's refusal text is bare ("405 Method Not Allowed"). Refetch the MR,
+   * bypassing the cache, and append why it is blocked; keep GitLab's text alone
+   * if the refetch fails or the MR now reports itself mergeable.
+   */
+  private async explainMergeRefusal(repo: RepoRef, number: number, message: string): Promise<string> {
+    try {
+      const mr = await this.fetchMergeRequest(repo, number, true);
+      const status = mr.detailed_merge_status;
+      if (typeof status !== 'string' || !status || status === 'mergeable') return message;
+      return `${message}. ${describeMergeBlock(status)}`;
+    } catch (refetchError) {
+      logger.warn('merge refusal refetch failed', { number, error: refetchError });
+      return message;
+    }
+  }
+
   async mergePullRequest(
     _w: string,
     repo: RepoRef,
@@ -554,7 +572,7 @@ export class GlabApiService implements SourceHostProvider {
       return result;
     } catch (error) {
       if (error instanceof GlabApiError && error.status != null && MERGE_REFUSAL_STATUSES.has(error.status)) {
-        throw new Error(gitlabErrorMessage(error));
+        throw new Error(await this.explainMergeRefusal(repo, number, gitlabErrorMessage(error)));
       }
       throw error;
     } finally {

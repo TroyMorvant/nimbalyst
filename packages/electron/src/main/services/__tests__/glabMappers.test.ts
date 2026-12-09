@@ -17,6 +17,7 @@ import {
   type GlabDiscussion,
   type GlabIssue,
   type GlabMergeRequest,
+  describeMergeBlock,
 } from '../glabMappers';
 
 const REPO: RepoRef = { provider: 'gitlab', host: 'gitlab.example', path: 'grp/sub/proj' };
@@ -477,5 +478,21 @@ describe('issue mappers', () => {
     expect(mapLabelEventToRow(id, ev, FETCHED)).toMatchObject({ id: 'label_6', event: 'labeled', actorLogin: null });
     expect(mapLabelEventToRow(id, { ...ev, action: 'remove' }, FETCHED)?.event).toBe('unlabeled');
     expect(mapLabelEventToRow(id, { ...ev, action: undefined }, FETCHED)).toBeNull();
+  });
+});
+
+describe('describeMergeBlock', () => {
+  it.each([
+    ['not_approved', 'Merge blocked by GitLab: approvals required (not_approved)'],
+    ['ci_must_pass', 'Merge blocked by GitLab: pipeline must succeed (ci_must_pass)'],
+    ['ci_still_running', 'Merge blocked by GitLab: pipeline must succeed (ci_still_running)'],
+    ['discussions_not_resolved', 'Merge blocked by GitLab: unresolved discussions (discussions_not_resolved)'],
+    ['conflict', 'Merge blocked by GitLab: merge conflicts (conflict)'],
+    ['need_rebase', 'Merge blocked by GitLab: rebase required (need_rebase)'],
+    ['draft_status', 'Merge blocked by GitLab: merge request is a draft (draft_status)'],
+    ['blocked_status', 'Merge blocked by GitLab: blocked by another merge request (blocked_status)'],
+    ['jira_association_missing', 'Merge blocked by GitLab: jira_association_missing'],
+  ])('%s', (status, expected) => {
+    expect(describeMergeBlock(status)).toBe(expected);
   });
 });

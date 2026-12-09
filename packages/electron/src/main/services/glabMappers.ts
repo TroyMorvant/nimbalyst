@@ -456,3 +456,22 @@ export function mapLabelEventToRow(
     fetchedAt,
   };
 }
+
+const MERGE_BLOCK_REASONS: Record<string, string> = {
+  not_approved: 'approvals required',
+  ci_must_pass: 'pipeline must succeed',
+  ci_still_running: 'pipeline must succeed',
+  discussions_not_resolved: 'unresolved discussions',
+  conflict: 'merge conflicts',
+  need_rebase: 'rebase required',
+  draft_status: 'merge request is a draft',
+  blocked_status: 'blocked by another merge request',
+};
+
+/** Plain-words explanation of a merge request's `detailed_merge_status` after GitLab refused a merge. */
+export function describeMergeBlock(detailedMergeStatus: string): string {
+  const reason = MERGE_BLOCK_REASONS[detailedMergeStatus];
+  return reason
+    ? `Merge blocked by GitLab: ${reason} (${detailedMergeStatus})`
+    : `Merge blocked by GitLab: ${detailedMergeStatus}`;
+}
