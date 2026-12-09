@@ -236,7 +236,7 @@ interface SpawnResult {
  * Electron's child-process PATH on macOS/Linux GUI launches frequently
  * omits `/usr/local/bin` and `/opt/homebrew/bin`.
  */
-function getEnhancedPath(): string {
+export function getEnhancedPath(): string {
   const currentPath = process.env.PATH || '';
   const additionalPaths: string[] = [];
   if (process.platform === 'win32') {
