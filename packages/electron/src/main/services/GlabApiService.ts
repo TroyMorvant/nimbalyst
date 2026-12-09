@@ -85,6 +85,17 @@ function cacheKeyFor(host: string, args: string[]): string {
   return `${host}\u0000${paginate ? 'p' : 's'}\u0000${args[args.length - 1]}`;
 }
 
+type GlabSpawnRaw = Awaited<ReturnType<typeof spawnGlabApi>>;
+type GlabSpawnResult = GlabSpawnRaw & { durationMs: number };
+
+/**
+ * glab prints `ERROR Oauth2: "invalid_grant" ...` when its OAuth token refresh is
+ * rejected, which is what a process that loses a concurrent refresh sees.
+ */
+export function isOAuthRefreshRace(result: { stderr: string; stdout: string }): boolean {
+  return /invalid_grant/i.test(result.stderr) || /invalid_grant/i.test(result.stdout);
+}
+
 /** Statuses GitLab uses to refuse a merge (not allowed, not mergeable, SHA mismatch, unprocessable). */
 const MERGE_REFUSAL_STATUSES = new Set([405, 406, 409, 422]);
 
@@ -141,6 +152,10 @@ export class GlabApiService implements SourceHostProvider {
   private readonly cache: TtlCache;
   /** Viewer username per API host, kept for the life of the process. */
   private readonly viewerByHost = new Map<string, string>();
+  /** Cacheable reads currently running, keyed like the TTL cache, so overlapping identical reads share one process. */
+  private readonly inFlightReads = new Map<string, Promise<string>>();
+  /** Every glab process currently running, per API host. */
+  private readonly inFlightByHost = new Map<string, Set<Promise<GlabSpawnRaw>>>();
 
   constructor(
     private readonly store: PullRequestsStore,
@@ -172,10 +187,70 @@ export class GlabApiService implements SourceHostProvider {
     if (cacheTtlMs && !opts.bypassCache) {
       const hit = this.cache.get(cacheKey);
       if (hit !== undefined) return hit;
+      // Identical overlapping reads share one glab process: fewer processes racing to
+      // refresh glab's single-use OAuth token when it has just expired.
+      const shared = this.inFlightReads.get(cacheKey);
+      if (shared) return shared;
+      const read = this.runGlab(args, repo, cacheTtlMs, cacheKey, opts.validate).finally(() => {
+        this.inFlightReads.delete(cacheKey);
+      });
+      this.inFlightReads.set(cacheKey, read);
+      return read;
     }
+    return this.runGlab(args, repo, cacheTtlMs, cacheKey, opts.validate);
+  }
+
+  /**
+   * Spawn glab, tracking the call per host. glab refreshes an expired OAuth token
+   * with a single-use refresh token, so when several glab processes start at the
+   * moment the token expires, one refreshes it and the others fail with
+   * `invalid_grant` even though the user is still signed in. On that error, wait
+   * for the host's other in-flight calls (the refresh winner saves the new token)
+   * and retry once. An auth failure means the request never reached GitLab, so
+   * retrying a mutation cannot apply it twice.
+   */
+  private async runGlab(
+    args: string[],
+    repo: RepoRef,
+    cacheTtlMs: number | undefined,
+    cacheKey: string,
+    validate: ((stdout: string) => void) | undefined,
+  ): Promise<string> {
+    let result = await this.trackedSpawn(args, repo.host);
+    if (result.exitCode !== 0 && isOAuthRefreshRace(result)) {
+      logger.info('glab OAuth refresh lost a race; retrying once', { host: repo.host });
+      await Promise.allSettled([...(this.inFlightByHost.get(repo.host) ?? [])]);
+      result = await this.trackedSpawn(args, repo.host);
+    }
+    return this.finishGlab(args, repo, cacheTtlMs, cacheKey, validate, result);
+  }
+
+  private async trackedSpawn(args: string[], host: string): Promise<GlabSpawnResult> {
     const t0 = this.now();
-    const result = await spawnGlabApi(args, repo.host);
-    const durationMs = this.now() - t0;
+    const call = spawnGlabApi(args, host);
+    let calls = this.inFlightByHost.get(host);
+    if (!calls) {
+      calls = new Set();
+      this.inFlightByHost.set(host, calls);
+    }
+    calls.add(call);
+    try {
+      const result = await call;
+      return { ...result, durationMs: this.now() - t0 };
+    } finally {
+      calls.delete(call);
+    }
+  }
+
+  private finishGlab(
+    args: string[],
+    repo: RepoRef,
+    cacheTtlMs: number | undefined,
+    cacheKey: string,
+    validate: ((stdout: string) => void) | undefined,
+    result: GlabSpawnResult,
+  ): string {
+    const durationMs = result.durationMs;
     const endpoint = args[args.length - 1];
     if (result.exitCode !== 0) {
       logger.warn('glab api failed', { endpoint, exitCode: result.exitCode });
@@ -190,7 +265,7 @@ export class GlabApiService implements SourceHostProvider {
       logger.info('glab api slow', { endpoint, durationMs });
     }
     if (cacheTtlMs) {
-      opts.validate?.(result.stdout);
+      validate?.(result.stdout);
       this.cache.set(cacheKey, result.stdout, cacheTtlMs);
     }
     return result.stdout;

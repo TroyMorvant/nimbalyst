@@ -713,3 +713,76 @@ describe('GlabApiService', () => {
     });
   });
 });
+
+describe('GlabApiService OAuth refresh race', () => {
+  const INVALID_GRANT =
+    'ERROR Oauth2: "invalid_grant" "The provided authorization grant is invalid, expired, revoked, ' +
+    'does not match the redirection URI used in the authorization request, or was issued to another client.".';
+  const LIST = `${P}/merge_requests?state=opened&order_by=updated_at&sort=desc&per_page=100`;
+
+  /** A child that only closes when `release()` is called, so calls overlap. */
+  function deferredChild(stdout: string, exitCode = 0, stderr = '') {
+    const child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter };
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    const release = () => {
+      child.stdout.emit('data', stdout);
+      if (stderr) child.stderr.emit('data', stderr);
+      child.emit('close', exitCode);
+    };
+    return { child, release };
+  }
+
+  let service: GlabApiService;
+
+  beforeEach(() => {
+    spawnMock.mockReset();
+    service = new GlabApiService(makeStore() as never, makeIssuesStore() as never);
+  });
+
+  it('shares one glab process between identical reads that overlap', async () => {
+    const pending = deferredChild(ndjson([mrJson(1, 'opened')]));
+    spawnMock.mockImplementation(() => pending.child);
+    const a = service.listPullRequests('/ws', REPO, { state: 'open' });
+    const b = service.listPullRequests('/ws', REPO, { state: 'open' });
+    await new Promise((r) => setTimeout(r, 0));
+    pending.release();
+    const [ra, rb] = await Promise.all([a, b]);
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+    expect(ra.map((r) => r.number)).toEqual([1]);
+    expect(rb.map((r) => r.number)).toEqual([1]);
+  });
+
+  it('retries once after the other in-flight calls finish when glab reports invalid_grant', async () => {
+    // Call 1 (viewer lookup) wins the token refresh; call 2 (the list) loses it and gets invalid_grant.
+    const winner = deferredChild(JSON.stringify({ username: 'me' }));
+    const loser = deferredChild('', 1, INVALID_GRANT);
+    let listSpawns = 0;
+    spawnMock.mockImplementation((_cmd: string, args: string[]) => {
+      const endpoint = args[args.length - 1];
+      if (endpoint === 'user') return winner.child;
+      listSpawns += 1;
+      return listSpawns === 1 ? loser.child : childReturning(ndjson([mrJson(2, 'opened')]));
+    });
+    const viewer = service.getViewerLogin('/ws', REPO);
+    const list = service.listPullRequests('/ws', REPO, { state: 'open' });
+    await new Promise((r) => setTimeout(r, 0));
+    loser.release();
+    await new Promise((r) => setTimeout(r, 0));
+    // The retry must wait for the refresh winner to finish before spawning again.
+    expect(listSpawns).toBe(1);
+    winner.release();
+    const rows = await list;
+    expect(await viewer).toBe('me');
+    expect(listSpawns).toBe(2);
+    expect(rows.map((r) => r.number)).toEqual([2]);
+  });
+
+  it('gives up after one retry and keeps the invalid_grant text on the error', async () => {
+    routeExact([[LIST, { stdout: '', exitCode: 1, stderr: INVALID_GRANT }]]);
+    await expect(service.listPullRequests('/ws', REPO, { state: 'open' })).rejects.toMatchObject({
+      stderr: expect.stringContaining('invalid_grant'),
+    });
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+  });
+});

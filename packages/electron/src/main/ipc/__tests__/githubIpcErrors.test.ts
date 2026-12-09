@@ -81,3 +81,16 @@ describe('sourceHostErrorResponse', () => {
     expect(sourceHostErrorResponse('x').error).toBe('Unknown error');
   });
 });
+
+describe('sourceHostErrorResponse for a failed glab OAuth refresh', () => {
+  it('asks the user to sign in to glab again instead of showing raw OAuth text', () => {
+    const error = new GlabApiError('glab api projects/x failed', {
+      stderr: 'ERROR Oauth2: "invalid_grant" "The provided authorization grant is invalid, expired, revoked".',
+      exitCode: 1,
+      hostname: 'gitlab.com',
+    });
+    expect(sourceHostErrorResponse(error).error).toBe(
+      'glab could not refresh its GitLab sign-in for gitlab.com. Run `glab auth login --hostname gitlab.com`.',
+    );
+  });
+});

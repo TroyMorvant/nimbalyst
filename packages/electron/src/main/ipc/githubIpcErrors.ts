@@ -31,6 +31,14 @@ function glabErrorResponse(error: GlabApiError, context?: SourceHostErrorContext
       error: 'glab is not installed. Install it from https://gitlab.com/gitlab-org/cli#installation.',
     };
   }
+  // glab could not refresh its OAuth sign-in (GlabApiService already retried once
+  // in case another glab process had just refreshed it).
+  if (/invalid_grant/i.test(stderr) || /invalid_grant/i.test(error.stdout)) {
+    return {
+      success: false,
+      error: `glab could not refresh its GitLab sign-in for ${host}. Run \`glab auth login --hostname ${host}\`.`,
+    };
+  }
   if (error.status === 401 && context?.action === 'mutation') {
     return {
       success: false,
