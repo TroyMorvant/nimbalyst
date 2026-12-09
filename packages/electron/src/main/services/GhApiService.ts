@@ -18,7 +18,7 @@ import { StringDecoder } from 'string_decoder';
 import log from 'electron-log/main';
 import type { ProviderId, RepoRef } from '../../shared/sourceHost';
 import type { SourceHostProvider } from './sourceHost/SourceHostProvider';
-import { cacheRemoteKey, makeChangeRequestId } from './sourceHost/cacheKeys';
+import { cacheRemoteKey, makeChangeRequestId, toStoredChangeRequestRow } from './sourceHost/cacheKeys';
 import type {
   ChangeRequestRow,
   ChangeRequestFileRow,
@@ -848,7 +848,7 @@ export class GhApiService implements SourceHostProvider {
       });
     }
 
-    await this.store.upsertList(rows.map((row) => ({ ...row, remote: cacheRemoteKey(repo) })));
+    await this.store.upsertList(rows.map((row) => toStoredChangeRequestRow(row, repo)));
     return rows;
   }
 
@@ -886,7 +886,7 @@ export class GhApiService implements SourceHostProvider {
       activityAt = (await this.store.getByNumber(workspaceId, cacheRemoteKey(repo), number))?.updatedAt;
     }
     const row = mapPullToRow(workspaceId, repo, payload, activityAt);
-    await this.store.upsertOne({ ...row, remote: cacheRemoteKey(repo) });
+    await this.store.upsertOne(toStoredChangeRequestRow(row, repo));
     return row;
   }
 

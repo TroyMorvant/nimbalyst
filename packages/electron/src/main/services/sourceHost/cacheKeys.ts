@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import type { RepoRef } from '../../../shared/sourceHost';
+import type { ChangeRequestRow } from '../PullRequestsStore';
 
 /**
  * Storage key for the `remote` column of the PR and issue caches. github.com keeps the
@@ -11,6 +12,14 @@ export function cacheRemoteKey(repo: RepoRef): string {
   return repo.provider === 'github' && repo.host === 'github.com'
     ? repo.path
     : `${repo.provider}:${repo.host}:${repo.path}`;
+}
+
+/**
+ * The row as written to the PR cache: `remote` becomes the storage key. Every PR-cache
+ * writer goes through this so none can store a row under the caller-facing `repo.path`.
+ */
+export function toStoredChangeRequestRow(row: ChangeRequestRow, repo: RepoRef): ChangeRequestRow {
+  return { ...row, remote: cacheRemoteKey(repo) };
 }
 
 /** Cached change-request id. github.com keeps the original `pr_<owner>_<repo>_<n>` shape. */

@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import type { RepoRef } from '../../../../shared/sourceHost';
 import { githubIssueCacheId } from '../../GhApiService.issues';
-import { cacheRemoteKey, hostedIssueCacheId, makeChangeRequestId } from '../cacheKeys';
+import type { ChangeRequestRow } from '../../PullRequestsStore';
+import { cacheRemoteKey, hostedIssueCacheId, makeChangeRequestId, toStoredChangeRequestRow } from '../cacheKeys';
 
 const gh: RepoRef = { provider: 'github', host: 'github.com', path: 'o/r' };
 const ghe: RepoRef = { provider: 'github', host: 'ghe.corp', path: 'o/r' };
@@ -39,5 +40,15 @@ describe('hostedIssueCacheId', () => {
     const other: RepoRef = { provider: 'gitlab', host: 'gitlab.com', path: 'o/r' };
     expect(hostedIssueCacheId('/w', other, 3)).not.toBe(hostedIssueCacheId('/w', gh, 3));
     expect(hostedIssueCacheId('/w', other, 3)).toBe('issue_' + hostedIssueCacheId('/w', gh, 3).split('_')[1] + '_gitlab_gitlab_com_o_r_3');
+  });
+});
+
+describe('toStoredChangeRequestRow', () => {
+  it('replaces remote with the storage key and leaves the input row untouched', () => {
+    const row = { id: 'x', remote: 'a/b/c', number: 1 } as ChangeRequestRow;
+    const stored = toStoredChangeRequestRow(row, gl);
+    expect(stored).toEqual({ id: 'x', remote: 'gitlab:gitlab.com:a/b/c', number: 1 });
+    expect(row.remote).toBe('a/b/c');
+    expect(toStoredChangeRequestRow({ ...row, remote: 'o/r' }, gh).remote).toBe('o/r');
   });
 });
