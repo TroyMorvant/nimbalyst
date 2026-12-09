@@ -690,7 +690,7 @@ export function registerPullRequestHandlers(): void {
 
         // Idempotent: reuse an existing worktree bound to this PR if its dir
         // still exists on disk.
-        const existing = await worktreeStore.findByPullRequest(workspacePath, cacheRemoteKey(repo), number);
+        const existing = await worktreeStore.findByPullRequest(workspacePath, repo.path, number);
         if (existing && fs.existsSync(existing.path)) {
           logger.info('Reusing existing PR worktree', { id: existing.id, number });
           return { success: true, data: existing };
@@ -731,7 +731,8 @@ export function registerPullRequestHandlers(): void {
         const prUrl = resolvePrUrl(cached, repo, number);
         await worktreeStore.linkPullRequest(worktree.id, {
           prNumber: number,
-          prRemote: cacheRemoteKey(repo),
+          // Persisted worktree linkage, not a cache: the renderer matches prRemote against repo.path.
+          prRemote: repo.path,
           prUrl,
         });
 

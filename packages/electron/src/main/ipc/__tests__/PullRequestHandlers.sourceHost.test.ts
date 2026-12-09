@@ -8,6 +8,14 @@ const mocks = vi.hoisted(() => ({
   detectSourceRemote: vi.fn(),
   getSourceHostOverride: vi.fn(),
   setSourceHostOverride: vi.fn(),
+  worktreeStore: {
+    findByPullRequest: vi.fn(),
+    linkPullRequest: vi.fn(),
+    create: vi.fn(),
+    get: vi.fn(),
+  },
+  createWorktree: vi.fn(),
+  getByNumber: vi.fn(),
   getDatabase: vi.fn(() => {
     throw new Error('Database not initialized');
   }),
@@ -43,11 +51,25 @@ vi.mock('../../utils/store', () => ({
   getSourceHostOverride: mocks.getSourceHostOverride,
   setSourceHostOverride: mocks.setSourceHostOverride,
 }));
-vi.mock('../../services/gitClient', () => ({ createGit: vi.fn() }));
-vi.mock('../../services/GitWorktreeService', () => ({ GitWorktreeService: class {} }));
-vi.mock('../../services/WorktreeStore', () => ({ createWorktreeStore: vi.fn() }));
-vi.mock('../../services/GitOperationLock', () => ({ gitOperationLock: {} }));
-vi.mock('../../file/GitRefWatcher', () => ({ gitRefWatcher: {} }));
+vi.mock('../../services/gitClient', () => ({
+  createGit: vi.fn(() => ({ branchLocal: async () => ({ all: [] }), fetch: vi.fn() })),
+}));
+vi.mock('../../services/GitWorktreeService', () => ({
+  GitWorktreeService: class {
+    createWorktree = mocks.createWorktree;
+  },
+}));
+vi.mock('../../services/WorktreeStore', () => ({ createWorktreeStore: vi.fn(() => mocks.worktreeStore) }));
+vi.mock('../../services/GitOperationLock', () => ({
+  gitOperationLock: { withLock: async (_p: string, _n: string, fn: () => unknown) => fn() },
+}));
+vi.mock('../../file/GitRefWatcher', () => ({
+  gitRefWatcher: { start: vi.fn(() => Promise.resolve()) },
+}));
+vi.mock('../../services/GithubServices', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/GithubServices')>()),
+  getGithubPullRequestsStore: () => ({ getByNumber: mocks.getByNumber }),
+}));
 vi.mock('../../services/PrTrackerLifecycle', () => ({ applyPrMergeToTrackers: vi.fn() }));
 vi.mock('../../services/GithubPrOverlayService', () => ({ getGithubPrOverlayService: vi.fn() }));
 vi.mock('../../services/prReviewSessionRecovery', () => ({ findPrReviewSessionIds: vi.fn() }));
@@ -226,5 +248,26 @@ describe('PullRequestHandlers source-host routing', () => {
     const authedForHost = vi.spyOn(ghCliDetector, 'isAuthedForHost');
     expect(await invoke('pr:gh-status')).toEqual({ success: true, data: status });
     expect(authedForHost).not.toHaveBeenCalled();
+  });
+
+  it('pr:open-worktree links and finds the worktree by repo.path for a gitlab repo, not the cache key', async () => {
+    const repo = { provider: 'gitlab', host: 'gitlab.com', path: 'group/sub/app' };
+    mocks.getDatabase.mockReturnValue({});
+    mocks.worktreeStore.findByPullRequest.mockResolvedValue(undefined);
+    mocks.worktreeStore.get.mockResolvedValue(undefined);
+    mocks.createWorktree.mockResolvedValue({ id: 'wt1', path: '/tmp/wt1' });
+    mocks.getByNumber.mockResolvedValue(null);
+    vi.spyOn(getProviderRegistry(), 'getProvider').mockReturnValue({
+      fetchChangeRefspec: () => 'refspec',
+    } as never);
+
+    await invoke('pr:open-worktree', '/workspace', repo, 4);
+
+    expect(mocks.worktreeStore.findByPullRequest).toHaveBeenCalledWith('/workspace', 'group/sub/app', 4);
+    expect(mocks.worktreeStore.linkPullRequest).toHaveBeenCalledWith(
+      'wt1',
+      expect.objectContaining({ prNumber: 4, prRemote: 'group/sub/app' }),
+    );
+    expect(mocks.getByNumber).toHaveBeenCalledWith('/workspace', 'gitlab:gitlab.com:group/sub/app', 4);
   });
 });
