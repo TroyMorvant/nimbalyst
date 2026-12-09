@@ -45,11 +45,14 @@ describe('sourceHostErrorResponse', () => {
   });
 
   it('does not report a missing binary for a null exit without ENOENT (parse error, timeout)', () => {
+    const unfinished =
+      'glab did not finish for gl.corp (timed out or produced no usable output). ' +
+      'Try again; for very large projects use the Open filter.';
+    expect(sourceHostErrorResponse(glab('', null)).error).toBe(unfinished);
+    expect(sourceHostErrorResponse(glab('timed out', null)).error).toBe(unfinished);
+    // A parse error carries no host; show its own message, never "exit null".
     const parse = new GlabApiError('Failed to parse glab ndjson line 3', {});
-    expect(sourceHostErrorResponse(parse).error).toBe('Failed to parse glab ndjson line 3: exit null');
-    const timeout = glab('', null);
-    expect(sourceHostErrorResponse(timeout).error).toBe('glab api projects/x failed: exit null');
-    expect(sourceHostErrorResponse(glab('timed out', null)).error).not.toMatch(/not installed/);
+    expect(sourceHostErrorResponse(parse).error).toBe('Failed to parse glab ndjson line 3');
   });
 
   it('falls back to message and stderr, or the exit code when stderr is empty', () => {

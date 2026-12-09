@@ -53,6 +53,18 @@ function glabErrorResponse(error: GlabApiError, context?: SourceHostErrorContext
         `Check \`glab auth status --hostname ${host}\`.`,
     };
   }
+  if (error.exitCode === null) {
+    // No exit code without ENOENT: glab was killed by the spawn timeout or its
+    // output could not be used. A parse error carries no host; its own message
+    // says what went wrong.
+    if (!host) return { success: false, error: error.message };
+    return {
+      success: false,
+      error:
+        `glab did not finish for ${host} (timed out or produced no usable output). ` +
+        'Try again; for very large projects use the Open filter.',
+    };
+  }
   return { success: false, error: `${error.message}: ${stderr || `exit ${error.exitCode}`}` };
 }
 
