@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { buildWebUrl, repoRefKey, knownProviderForHost, PROVIDER_UI } from '../sourceHost';
+import { buildWebUrl, repoRefKey, knownHost, knownProviderForHost, PROVIDER_UI } from '../sourceHost';
 
 describe('sourceHost', () => {
   const gh = { provider: 'github', host: 'github.com', path: 'Acme/App' } as const;
@@ -16,10 +16,14 @@ describe('sourceHost', () => {
     expect(repoRefKey(gh)).toBe('github:github.com:acme/app');
     expect(repoRefKey({ ...gh, provider: 'gitlab' })).not.toBe(repoRefKey(gh));
   });
-  it('maps only the two public hosts', () => {
+  it('maps only the two public hosts and their SSH-over-443 aliases', () => {
     expect(knownProviderForHost('GitHub.com')).toBe('github');
     expect(knownProviderForHost('gitlab.com')).toBe('gitlab');
     expect(knownProviderForHost('git.corp.example')).toBeNull();
+    expect(knownHost('ssh.github.com')).toEqual({ provider: 'github', apiHost: 'github.com' });
+    expect(knownHost('altssh.gitlab.com')).toEqual({ provider: 'gitlab', apiHost: 'gitlab.com' });
+    expect(knownHost('GitHub.com')).toEqual({ provider: 'github', apiHost: 'github.com' });
+    expect(knownHost('git.corp.example')).toBeNull();
   });
   it('login command names the host', () => {
     expect(PROVIDER_UI.gitlab.loginCommand('gl.corp')).toBe('glab auth login --hostname gl.corp');

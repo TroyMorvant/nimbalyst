@@ -15,15 +15,25 @@ export function repoRefKey(ref: RepoRef): string {
   return `${ref.provider}:${ref.host.toLowerCase()}:${ref.path.toLowerCase()}`;
 }
 
+/**
+ * Public hosts and the SSH-over-443 endpoints that serve them. A remote on
+ * `ssh.github.com` is a github.com repo, so the API host is github.com.
+ */
+const KNOWN_HOSTS: Record<string, { provider: ProviderId; apiHost: string }> = {
+  'github.com': { provider: 'github', apiHost: 'github.com' },
+  'ssh.github.com': { provider: 'github', apiHost: 'github.com' },
+  'gitlab.com': { provider: 'gitlab', apiHost: 'gitlab.com' },
+  'altssh.gitlab.com': { provider: 'gitlab', apiHost: 'gitlab.com' },
+};
+
+/** The provider and API host for a known public host, or null. */
+export function knownHost(host: string): { provider: ProviderId; apiHost: string } | null {
+  const known = KNOWN_HOSTS[host.toLowerCase()];
+  return known ? { ...known } : null;
+}
+
 export function knownProviderForHost(host: string): ProviderId | null {
-  switch (host.toLowerCase()) {
-    case 'github.com':
-      return 'github';
-    case 'gitlab.com':
-      return 'gitlab';
-    default:
-      return null;
-  }
+  return knownHost(host)?.provider ?? null;
 }
 
 export type SourceHostResolution =

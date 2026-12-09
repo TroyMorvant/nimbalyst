@@ -56,12 +56,16 @@ import { registerPullRequestHandlers } from '../PullRequestHandlers';
 import { ghCliDetector } from '../../services/GhCliDetector';
 import { getProviderRegistry } from '../../services/GithubServices';
 
-/** A gh child that exits with `code` on the next tick. */
-function fakeChild(code: number) {
+/** A child that writes `stdout`, then exits with `code` and closes on the next tick. */
+function fakeChild(code: number, stdout = '') {
   const child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter };
-  child.stdout = Object.assign(new EventEmitter(), { resume: vi.fn() });
+  child.stdout = Object.assign(new EventEmitter(), { resume: vi.fn(), setEncoding: vi.fn() });
   child.stderr = Object.assign(new EventEmitter(), { resume: vi.fn() });
-  setImmediate(() => child.emit('exit', code));
+  setImmediate(() => {
+    if (stdout) child.stdout.emit('data', stdout);
+    child.emit('exit', code);
+    child.emit('close', code);
+  });
   return child;
 }
 
@@ -130,6 +134,32 @@ describe('PullRequestHandlers source-host routing', () => {
       status: 'resolved',
       repo: { provider: 'github', host: 'git.corp', path: 'team/app' },
     });
+  });
+
+  it('resolves an SSH alias of github.com through ssh -G only when probing, with no gh probe', async () => {
+    mocks.detectSourceRemote.mockResolvedValue({ host: 'github-work', path: 'org/repo' });
+    mocks.spawn.mockImplementation((command: string) =>
+      command === 'ssh' ? fakeChild(0, 'user git\nhostname github.com\nport 22\n') : fakeChild(1),
+    );
+
+    expect((await invoke('pr:detect-remote', '/ws')).data).toEqual({
+      status: 'unresolved',
+      host: 'github-work',
+      path: 'org/repo',
+    });
+    expect(mocks.spawn).not.toHaveBeenCalled();
+
+    const res = await invoke('source-host:resolve', '/ws', { probe: true });
+    expect(res.data).toEqual({ status: 'resolved', repo: { provider: 'github', host: 'github.com', path: 'org/repo' } });
+    expect(mocks.spawn).toHaveBeenCalledTimes(1);
+    expect(mocks.spawn).toHaveBeenCalledWith('ssh', ['-G', 'github-work'], expect.objectContaining({ shell: false }));
+  });
+
+  it('resolves an ssh.github.com remote without spawning', async () => {
+    mocks.detectSourceRemote.mockResolvedValue({ host: 'ssh.github.com', path: 'o/r' });
+    const res = await invoke('pr:detect-remote', '/ws');
+    expect(res.data).toEqual({ status: 'resolved', repo: { provider: 'github', host: 'github.com', path: 'o/r' } });
+    expect(mocks.spawn).not.toHaveBeenCalled();
   });
 
   it('source-host:resolve with probe: false does not spawn', async () => {

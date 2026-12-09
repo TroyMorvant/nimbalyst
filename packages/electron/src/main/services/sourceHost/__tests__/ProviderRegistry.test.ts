@@ -9,10 +9,13 @@ function makeRegistry(opts: {
   override?: { provider: ProviderId | 'none'; apiHost?: string };
   github?: boolean;
   gitlab?: boolean;
+  sshHostname?: string | null;
 }) {
   const githubProbe = vi.fn(async () => opts.github ?? false);
   const gitlabProbe = vi.fn(async () => opts.gitlab ?? false);
+  const resolveSshHost = vi.fn(async (_host: string): Promise<string | null> => opts.sshHostname ?? null);
   const registry = new ProviderRegistry({
+    resolveSshHost,
     detectRemote: async () => (opts.remote === undefined ? { host: 'git.corp', path: 'team/app' } : opts.remote),
     getOverride: () => opts.override,
     probes: {
@@ -21,7 +24,7 @@ function makeRegistry(opts: {
     },
     providers: {},
   });
-  return { registry, githubProbe, gitlabProbe };
+  return { registry, githubProbe, gitlabProbe, resolveSshHost };
 }
 
 describe('ProviderRegistry.resolve', () => {
@@ -127,6 +130,89 @@ describe('ProviderRegistry.resolve', () => {
     });
     expect(githubProbe).not.toHaveBeenCalled();
     expect(gitlabProbe).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProviderRegistry.resolve with SSH host aliases', () => {
+  it('resolves ssh.github.com to github.com without probing or reading the SSH config', async () => {
+    const { registry, githubProbe, resolveSshHost } = makeRegistry({ remote: { host: 'ssh.github.com', path: 'o/r' } });
+    expect(await registry.resolve('/ws')).toEqual({
+      status: 'resolved',
+      repo: { provider: 'github', host: 'github.com', path: 'o/r' },
+    });
+    expect(githubProbe).not.toHaveBeenCalled();
+    expect(resolveSshHost).not.toHaveBeenCalled();
+  });
+
+  it('resolves altssh.gitlab.com to gitlab.com without probing', async () => {
+    const { registry, resolveSshHost } = makeRegistry({ remote: { host: 'altssh.gitlab.com', path: 'g/p' } });
+    expect(await registry.resolve('/ws')).toEqual({
+      status: 'resolved',
+      repo: { provider: 'gitlab', host: 'gitlab.com', path: 'g/p' },
+    });
+    expect(resolveSshHost).not.toHaveBeenCalled();
+  });
+
+  it('stays unresolved for an alias without probe and never reads the SSH config', async () => {
+    const { registry, resolveSshHost, githubProbe } = makeRegistry({
+      remote: { host: 'github-work', path: 'org/repo' },
+      sshHostname: 'github.com',
+    });
+    expect(await registry.resolve('/ws')).toEqual({ status: 'unresolved', host: 'github-work', path: 'org/repo' });
+    expect(resolveSshHost).not.toHaveBeenCalled();
+    expect(githubProbe).not.toHaveBeenCalled();
+  });
+
+  it('resolves an SSH alias of github.com to github with github.com as the API host when probing', async () => {
+    const { registry, resolveSshHost, githubProbe, gitlabProbe } = makeRegistry({
+      remote: { host: 'github-work', path: 'org/repo' },
+      sshHostname: 'github.com',
+    });
+    const expected = { status: 'resolved', repo: { provider: 'github', host: 'github.com', path: 'org/repo' } };
+    expect(await registry.resolve('/ws', { probe: true })).toEqual(expected);
+    expect(resolveSshHost).toHaveBeenCalledWith('github-work');
+    expect(githubProbe).not.toHaveBeenCalled();
+    expect(gitlabProbe).not.toHaveBeenCalled();
+
+    // Cached with the probe result: a later non-probing call is served from cache.
+    expect(await registry.resolve('/ws')).toEqual(expected);
+    expect(resolveSshHost).toHaveBeenCalledTimes(1);
+  });
+
+  it('probes the real hostname of an alias that points at an unknown host', async () => {
+    const { registry, githubProbe, gitlabProbe } = makeRegistry({
+      remote: { host: 'work-gl', path: 'g/p' },
+      sshHostname: 'gl.corp',
+      gitlab: true,
+    });
+    expect(await registry.resolve('/ws', { probe: true })).toEqual({
+      status: 'resolved',
+      repo: { provider: 'gitlab', host: 'gl.corp', path: 'g/p' },
+    });
+    expect(githubProbe).toHaveBeenCalledWith('gl.corp');
+    expect(gitlabProbe).toHaveBeenCalledWith('gl.corp');
+  });
+
+  it('probes the original host when the SSH config gives no other hostname', async () => {
+    const { registry, githubProbe } = makeRegistry({ sshHostname: null, github: true });
+    expect(await registry.resolve('/ws', { probe: true })).toEqual({
+      status: 'resolved',
+      repo: { provider: 'github', host: 'git.corp', path: 'team/app' },
+    });
+    expect(githubProbe).toHaveBeenCalledWith('git.corp');
+  });
+
+  it('refresh re-reads the SSH alias', async () => {
+    const { registry, resolveSshHost } = makeRegistry({});
+    await registry.resolve('/ws', { probe: true });
+    await registry.resolve('/ws', { probe: true });
+    expect(resolveSshHost).toHaveBeenCalledTimes(1);
+    resolveSshHost.mockResolvedValue('github.com');
+    expect(await registry.resolve('/ws', { probe: true, refresh: true })).toMatchObject({
+      status: 'resolved',
+      repo: { provider: 'github', host: 'github.com' },
+    });
+    expect(resolveSshHost).toHaveBeenCalledTimes(2);
   });
 });
 

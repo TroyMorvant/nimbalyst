@@ -1,4 +1,4 @@
-import { knownProviderForHost, type ProviderId, type SourceHostResolution } from '../../../shared/sourceHost';
+import { knownHost, type ProviderId, type SourceHostResolution } from '../../../shared/sourceHost';
 import type { SourceHostProvider } from './SourceHostProvider';
 
 export interface HostAuthProbe {
@@ -16,14 +16,25 @@ export interface ProviderRegistryDeps {
    * `resolve()`.
    */
   providers: Partial<Record<ProviderId, () => SourceHostProvider>>;
+  /**
+   * The hostname an SSH alias (`Host github-work` in `~/.ssh/config`) points
+   * at, or null. Called only while probing, never on a plain resolve.
+   */
+  resolveSshHost?: (host: string) => Promise<string | null>;
 }
+
+/** A probe result: the provider and API host, or null when nothing matched. */
+type ProbedHost = { provider: ProviderId; host: string } | null;
 
 /** Probe order; the first authed provider wins. */
 const PROBE_ORDER: ProviderId[] = ['github', 'gitlab'];
 
 export class ProviderRegistry {
-  /** Lowercased host -> provider that has a CLI login there, or null if none does. */
-  private readonly probeCache = new Map<string, ProviderId | null>();
+  /**
+   * Lowercased remote host -> what probing found (after following an SSH
+   * alias), or null if nothing matched.
+   */
+  private readonly probeCache = new Map<string, ProbedHost>();
   private readonly builtProviders = new Map<ProviderId, SourceHostProvider>();
 
   constructor(private readonly deps: ProviderRegistryDeps) {}
@@ -49,20 +60,20 @@ export class ProviderRegistry {
       };
     }
 
-    const known = knownProviderForHost(remote.host);
+    const known = knownHost(remote.host);
     if (known) {
-      return { status: 'resolved', repo: { provider: known, host: remote.host, path: remote.path } };
+      return { status: 'resolved', repo: { provider: known.provider, host: known.apiHost, path: remote.path } };
     }
 
     const key = remote.host.toLowerCase();
     if (opts.refresh === true) this.clearProbeCache(key);
-    let probed: ProviderId | null | undefined = this.probeCache.get(key);
+    let probed: ProbedHost | undefined = this.probeCache.get(key);
     if (probed === undefined && opts.probe === true) {
-      probed = await this.probeHost(remote.host);
+      probed = await this.probeRemoteHost(remote.host);
       this.probeCache.set(key, probed);
     }
     if (probed) {
-      return { status: 'resolved', repo: { provider: probed, host: remote.host, path: remote.path } };
+      return { status: 'resolved', repo: { provider: probed.provider, host: probed.host, path: remote.path } };
     }
     return { status: 'unresolved', host: remote.host, path: remote.path };
   }
@@ -80,6 +91,27 @@ export class ProviderRegistry {
   clearProbeCache(host?: string): void {
     if (host === undefined) this.probeCache.clear();
     else this.probeCache.delete(host.toLowerCase());
+  }
+
+  /**
+   * Follow an SSH alias to its real hostname, then resolve that: a known host
+   * needs no CLI probe, anything else is probed. Falls back to the remote host
+   * when there is no alias.
+   */
+  private async probeRemoteHost(remoteHost: string): Promise<ProbedHost> {
+    let host = remoteHost;
+    if (this.deps.resolveSshHost) {
+      try {
+        const real = await this.deps.resolveSshHost(remoteHost);
+        if (real && real.toLowerCase() !== remoteHost.toLowerCase()) host = real.toLowerCase();
+      } catch {
+        // Not an alias we can read; probe the remote host as written.
+      }
+    }
+    const known = knownHost(host);
+    if (known) return { provider: known.provider, host: known.apiHost };
+    const provider = await this.probeHost(host);
+    return provider ? { provider, host } : null;
   }
 
   private async probeHost(host: string): Promise<ProviderId | null> {
