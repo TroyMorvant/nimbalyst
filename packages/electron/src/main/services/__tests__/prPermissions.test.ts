@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computePrPermissions, type PrPermissionInputs } from '../prPermissions';
+import { computePrPermissions, mergeableStateOf, type PrPermissionInputs } from '../prPermissions';
 import type { RepoCapabilities } from '../GhApiService';
 
 function caps(overrides: Partial<RepoCapabilities> = {}): RepoCapabilities {
@@ -111,5 +111,23 @@ describe('computePrPermissions', () => {
     const conflicting = computePrPermissions(caps(), pr({ mergeable: false, mergeableState: 'dirty' }));
     expect(conflicting.mergeable).toBe(false);
     expect(conflicting.mergeableState).toBe('dirty');
+  });
+});
+
+describe('mergeableStateOf', () => {
+  it.each([
+    [{ mergeable_state: 'clean' }, 'clean'],
+    [{ mergeable_state: 'behind' }, 'behind'],
+    [{}, null],
+    [undefined, null],
+    [{ detailed_merge_status: 'not_approved' }, 'blocked'],
+    [{ detailed_merge_status: 'ci_must_pass' }, 'blocked'],
+    [{ detailed_merge_status: 'discussions_not_resolved' }, 'blocked'],
+    [{ detailed_merge_status: 'need_rebase' }, 'blocked'],
+    [{ detailed_merge_status: 'conflict' }, 'dirty'],
+    [{ detailed_merge_status: 'mergeable' }, 'clean'],
+    [{ detailed_merge_status: 'checking' }, 'checking'],
+  ])('maps %j to %s', (raw, expected) => {
+    expect(mergeableStateOf(raw)).toBe(expected);
   });
 });

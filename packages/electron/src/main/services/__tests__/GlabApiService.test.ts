@@ -283,9 +283,127 @@ describe('GlabApiService', () => {
     expect(store.replaceFiles).toHaveBeenCalledWith('pr_gitlab_gitlab.example_grp_proj_5', files);
   });
 
-  it('throws for methods that later tasks implement', async () => {
-    await expect(service.approvePullRequest('ws', REPO, 5)).rejects.toThrow('Not implemented for GitLab yet');
+  it('throws for issue methods that a later task implements', async () => {
     await expect(service.listIssues('/w', REPO)).rejects.toThrow('Not implemented for GitLab yet');
     expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('encodes a nested project path in the endpoint', async () => {
+    const nested: RepoRef = { provider: 'gitlab', host: 'gitlab.example', path: 'a/b/c' };
+    routeSpawns([['projects/a%2Fb%2Fc/merge_requests', { stdout: ndjson([mrJson(1, 'opened')]) }]]);
+    await service.listPullRequests('ws', nested);
+    expect(endpoints()[0]).toContain('projects/a%2Fb%2Fc/merge_requests');
+  });
+
+  it('does not cache a body that fails to parse', async () => {
+    routeSpawns([[`${P}/merge_requests/5`, { stdout: 'not json' }]]);
+    await expect(service.getPullRequest('ws', REPO, 5)).rejects.toThrow();
+    routeSpawns([[`${P}/merge_requests/5`, { stdout: JSON.stringify(mrJson(5, 'opened')) }]]);
+    await expect(service.getPullRequest('ws', REPO, 5)).resolves.toBeDefined();
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+  });
+
+  describe('mutations', () => {
+    const methodOf = (args: string[]) => args[args.indexOf('-X') + 1];
+    const calls = () => spawnMock.mock.calls.map(([, args]) => args as string[]);
+
+    it('refuses rebase merges without spawning', async () => {
+      await expect(service.mergePullRequest('ws', REPO, 5, 'rebase')).rejects.toThrow(
+        'Rebase merge is not available for GitLab merge requests',
+      );
+      expect(spawnMock).not.toHaveBeenCalled();
+    });
+
+    it('squash merges with squash=true and a squash commit message', async () => {
+      routeSpawns([[`${P}/merge_requests/5/merge`, { stdout: JSON.stringify({ state: 'merged', squash_commit_sha: 'sq1', merge_commit_sha: null }) }]]);
+      const result = await service.mergePullRequest('ws', REPO, 5, 'squash', { commitTitle: 'T', commitMessage: 'M' });
+      const args = calls()[0];
+      expect(methodOf(args)).toBe('PUT');
+      expect(args).toContain('squash=true');
+      expect(args[args.indexOf('squash=true') - 1]).toBe('-F');
+      expect(args).toContain('squash_commit_message=T\n\nM');
+      expect(args.some((a) => a.startsWith('merge_commit_message='))).toBe(false);
+      expect(result).toEqual({ merged: true, sha: 'sq1' });
+    });
+
+    it('merge sends merge_commit_message only when provided', async () => {
+      routeSpawns([[`${P}/merge_requests/5/merge`, { stdout: JSON.stringify({ state: 'merged', merge_commit_sha: 'mc1' }) }]]);
+      await service.mergePullRequest('ws', REPO, 5, 'merge');
+      expect(calls()[0]).toContain('squash=false');
+      expect(calls()[0].some((a) => a.includes('commit_message'))).toBe(false);
+    });
+
+    it('reports a pending merge when the pipeline must succeed first', async () => {
+      routeSpawns([[`${P}/merge_requests/5/merge`, { stdout: JSON.stringify({ state: 'opened', merge_when_pipeline_succeeds: true }) }]]);
+      await expect(service.mergePullRequest('ws', REPO, 5, 'merge')).resolves.toEqual({
+        merged: false,
+        sha: null,
+        message: 'Merge will happen when the pipeline succeeds',
+      });
+    });
+
+    it('surfaces GitLab message text for a 405 merge refusal', async () => {
+      routeSpawns([[`${P}/merge_requests/5/merge`, {
+        stdout: JSON.stringify({ message: '405 Method Not Allowed' }),
+        stderr: 'PUT https://gitlab.example/api/v4/x: 405 (HTTP 405)',
+        exitCode: 1,
+      }]]);
+      await expect(service.mergePullRequest('ws', REPO, 5, 'merge')).rejects.toThrow('405 Method Not Allowed');
+    });
+
+    it('approve with a body approves then posts a note', async () => {
+      routeSpawns([[`${P}/merge_requests/5/`, { stdout: '{}' }]]);
+      await service.approvePullRequest('ws', REPO, 5, 'LGTM');
+      expect(endpoints()).toEqual([`${P}/merge_requests/5/approve`, `${P}/merge_requests/5/notes`]);
+      expect(calls()[1]).toContain('body=LGTM');
+      expect(methodOf(calls()[1])).toBe('POST');
+    });
+
+    it('approve without a body makes one call', async () => {
+      routeSpawns([[`${P}/merge_requests/5/`, { stdout: '{}' }]]);
+      await service.approvePullRequest('ws', REPO, 5);
+      expect(endpoints()).toEqual([`${P}/merge_requests/5/approve`]);
+    });
+
+    it('comment posts a note', async () => {
+      routeSpawns([[`${P}/merge_requests/5/notes`, { stdout: '{}' }]]);
+      await service.commentOnPullRequest('ws', REPO, 5, 'hi');
+      expect(calls()[0]).toContain('body=hi');
+    });
+
+    it.each([
+      ['approve', (s: GlabApiService) => s.approvePullRequest('ws', REPO, 5)],
+      ['comment', (s: GlabApiService) => s.commentOnPullRequest('ws', REPO, 5, 'x')],
+      ['merge', (s: GlabApiService) => s.mergePullRequest('ws', REPO, 5, 'merge')],
+    ])('%s clears the MR and its paginated reads but not other MRs', async (_name, mutate) => {
+      routeSpawns([
+        [`${P}/merge_requests/5/notes?`, { stdout: ndjson([]) }],
+        [`${P}/merge_requests/5/diffs`, { stdout: ndjson([]) }],
+        [`${P}/merge_requests/5/approvals`, { stdout: '{}' }],
+        [`${P}/merge_requests/5/discussions`, { stdout: ndjson([]) }],
+        [`${P}/merge_requests/5/`, { stdout: JSON.stringify({ state: 'merged' }) }],
+        [`${P}/merge_requests/5`, { stdout: JSON.stringify(mrJson(5, 'opened')) }],
+        [`${P}/merge_requests/50`, { stdout: JSON.stringify(mrJson(50, 'opened')) }],
+      ]);
+      await service.getPullRequest('ws', REPO, 5);
+      await service.getPullRequest('ws', REPO, 50);
+      await service.getConversation('ws', REPO, 5);
+      await service.getPullRequestFiles('ws', REPO, 5);
+      spawnMock.mockClear();
+
+      await mutate(service);
+      const mutationCalls = spawnMock.mock.calls.length;
+
+      await service.getPullRequest('ws', REPO, 5);
+      await service.getConversation('ws', REPO, 5);
+      await service.getPullRequestFiles('ws', REPO, 5);
+      await service.getPullRequest('ws', REPO, 50);
+      const after = endpoints().slice(mutationCalls);
+      expect(after).toContain(`${P}/merge_requests/5`);
+      expect(after.some((e) => e.includes('/merge_requests/5/notes'))).toBe(true);
+      expect(after.some((e) => e.includes('/merge_requests/5/approvals'))).toBe(true);
+      expect(after.some((e) => e.includes('/merge_requests/5/diffs'))).toBe(true);
+      expect(after).not.toContain(`${P}/merge_requests/50`);
+    });
   });
 });

@@ -28,7 +28,7 @@ import {
   type MergeMethod,
   type ReviewThreadsResult,
 } from '../services/GhApiService';
-import { computePrPermissions, type PrPermissions } from '../services/prPermissions';
+import { computePrPermissions, mergeableStateOf, type PrPermissions } from '../services/prPermissions';
 import { GitWorktreeService } from '../services/GitWorktreeService';
 import { createWorktreeStore, type Worktree } from '../services/WorktreeStore';
 import { gitOperationLock } from '../services/GitOperationLock';
@@ -569,9 +569,7 @@ export function registerPullRequestHandlers(): void {
         if (!pr) {
           pr = await service.getPullRequest(workspaceId, repo, number);
         }
-        const raw = pr.raw as { mergeable_state?: unknown } | undefined;
-        const mergeableState =
-          raw && typeof raw.mergeable_state === 'string' ? raw.mergeable_state : null;
+        const mergeableState = mergeableStateOf(pr.raw);
         const mergeable =
           pr.mergeable === 'mergeable' ? true : pr.mergeable === 'conflicting' ? false : null;
 

@@ -44,6 +44,7 @@ function parseStatus(stderr: string, stdout: string): number | null {
 
 export class GlabApiError extends Error {
   stderr: string;
+  stdout: string;
   exitCode: number | null;
   hostname: string;
   status: number | null;
@@ -55,6 +56,7 @@ export class GlabApiError extends Error {
     super(message);
     this.name = 'GlabApiError';
     this.stderr = details.stderr ?? '';
+    this.stdout = details.stdout ?? '';
     this.exitCode = details.exitCode ?? null;
     this.hostname = details.hostname ?? '';
     this.status = parseStatus(this.stderr, details.stdout ?? '');
@@ -159,6 +161,13 @@ export class TtlCache {
 
   set(key: string, value: string, ttlMs: number): void {
     this.entries.set(key, { value, expiresAt: this.now() + ttlMs });
+  }
+
+  /** Delete every entry whose key satisfies `predicate`. */
+  clearWhere(predicate: (key: string) => boolean): void {
+    for (const key of this.entries.keys()) {
+      if (predicate(key)) this.entries.delete(key);
+    }
   }
 
   clear(prefix?: string): void {

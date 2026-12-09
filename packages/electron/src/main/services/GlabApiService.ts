@@ -66,6 +66,28 @@ const PAGE_SIZE = 100;
 const COMMIT_STATS_CAP = 100;
 const COMMIT_STATS_CONCURRENCY = 5;
 
+/** Cache key: host and endpoint first so one MR's entries share a clearable prefix. */
+function cacheKeyFor(host: string, args: string[]): string {
+  const paginate = args.includes('--paginate');
+  return `${host}\u0000${paginate ? 'p' : 's'}\u0000${args[args.length - 1]}`;
+}
+
+/** Statuses GitLab uses to refuse a merge (not allowed, not mergeable, SHA mismatch, unprocessable). */
+const MERGE_REFUSAL_STATUSES = new Set([405, 406, 409, 422]);
+
+/** GitLab's own `message` from the JSON error body, falling back to stderr. */
+function gitlabErrorMessage(error: GlabApiError): string {
+  try {
+    const body = JSON.parse(error.stdout) as { message?: unknown; error?: unknown };
+    const text = body.message ?? body.error;
+    if (typeof text === 'string' && text) return text;
+    if (text != null) return JSON.stringify(text);
+  } catch {
+    // not a JSON body
+  }
+  return error.stderr.trim() || error.message;
+}
+
 const NOT_IMPLEMENTED = 'Not implemented for GitLab yet';
 
 /** Run async `task` over `items` with bounded concurrency. */
@@ -122,16 +144,17 @@ export class GlabApiService implements SourceHostProvider {
   /**
    * One choke point for glab. Non-zero exit -> GlabApiError carrying stderr,
    * stdout (the JSON error body) and the parsed HTTP status. With `cacheTtlMs`
-   * the stdout is cached under the full argument list; `bypassCache` skips the
-   * read but still refreshes the entry.
+   * the stdout is cached under `<host>\0<p|s>\0<endpoint>` (p = paginated);
+   * `bypassCache` skips the read but still refreshes the entry. `validate`
+   * runs before caching so a body that fails to parse is never stored.
    */
   private async glab(
     args: string[],
     repo: RepoRef,
     cacheTtlMs?: number,
-    opts: { bypassCache?: boolean } = {},
+    opts: { bypassCache?: boolean; validate?: (stdout: string) => void } = {},
   ): Promise<string> {
-    const cacheKey = args.join('\u0000');
+    const cacheKey = cacheKeyFor(repo.host, args);
     if (cacheTtlMs && !opts.bypassCache) {
       const hit = this.cache.get(cacheKey);
       if (hit !== undefined) return hit;
@@ -152,17 +175,26 @@ export class GlabApiService implements SourceHostProvider {
     if (durationMs > 2000) {
       logger.info('glab api slow', { endpoint, durationMs });
     }
-    if (cacheTtlMs) this.cache.set(cacheKey, result.stdout, cacheTtlMs);
+    if (cacheTtlMs) {
+      opts.validate?.(result.stdout);
+      this.cache.set(cacheKey, result.stdout, cacheTtlMs);
+    }
     return result.stdout;
   }
 
   private async glabList<T>(repo: RepoRef, endpoint: string, cacheTtlMs: number, bypassCache = false): Promise<T[]> {
-    const stdout = await this.glab(buildGlabArgs(repo.host, endpoint, { paginate: true }), repo, cacheTtlMs, { bypassCache });
+    const stdout = await this.glab(buildGlabArgs(repo.host, endpoint, { paginate: true }), repo, cacheTtlMs, {
+      bypassCache,
+      validate: (body) => void parseNdjson<T>(body),
+    });
     return parseNdjson<T>(stdout);
   }
 
   private async glabObject<T>(repo: RepoRef, endpoint: string, cacheTtlMs: number, bypassCache = false): Promise<T> {
-    const stdout = await this.glab(buildGlabArgs(repo.host, endpoint), repo, cacheTtlMs, { bypassCache });
+    const stdout = await this.glab(buildGlabArgs(repo.host, endpoint), repo, cacheTtlMs, {
+      bypassCache,
+      validate: (body) => void JSON.parse(body.trim()),
+    });
     return JSON.parse(stdout.trim()) as T;
   }
 
@@ -418,27 +450,93 @@ export class GlabApiService implements SourceHostProvider {
     };
   }
 
-  // ----- Mutations: Task 6 -------------------------------------------------
+  // ----- Mutations: Task 5 -------------------------------------------------
 
-  async approvePullRequest(_w: string, _r: RepoRef, _n: number, _body?: string): Promise<void> {
-    throw new Error(NOT_IMPLEMENTED);
+  /**
+   * Drop every cached response for one MR: the MR itself and its paginated
+   * notes, discussions, diffs, commits and approvals. The MR key is matched
+   * exactly (or followed by `/` or `?`) so MR 1 never clears MR 12.
+   */
+  private clearMergeRequestCache(repo: RepoRef, number: number): void {
+    const mr = this.mrPath(repo, number);
+    const hostPrefix = `${repo.host}\u0000`;
+    this.cache.clearWhere((key) => {
+      if (!key.startsWith(hostPrefix)) return false;
+      const endpoint = key.split('\u0000').slice(2).join('\u0000');
+      return endpoint === mr || endpoint.startsWith(`${mr}/`) || endpoint.startsWith(`${mr}?`);
+    });
   }
 
-  async commentOnPullRequest(_w: string, _r: RepoRef, _n: number, _body: string): Promise<void> {
-    throw new Error(NOT_IMPLEMENTED);
+  private async postNote(repo: RepoRef, number: number, body: string): Promise<void> {
+    await this.glab(
+      buildGlabArgs(repo.host, `${this.mrPath(repo, number)}/notes`, { method: 'POST', fields: { body } }),
+      repo,
+    );
+  }
+
+  async approvePullRequest(_w: string, repo: RepoRef, number: number, body?: string): Promise<void> {
+    try {
+      await this.glab(buildGlabArgs(repo.host, `${this.mrPath(repo, number)}/approve`, { method: 'POST' }), repo);
+      if (body && body.trim()) await this.postNote(repo, number, body);
+    } finally {
+      this.clearMergeRequestCache(repo, number);
+    }
+  }
+
+  async commentOnPullRequest(_w: string, repo: RepoRef, number: number, body: string): Promise<void> {
+    try {
+      await this.postNote(repo, number, body);
+    } finally {
+      this.clearMergeRequestCache(repo, number);
+    }
   }
 
   async mergePullRequest(
     _w: string,
-    _r: RepoRef,
-    _n: number,
-    _method: MergeMethod,
-    _opts?: { commitTitle?: string; commitMessage?: string },
+    repo: RepoRef,
+    number: number,
+    method: MergeMethod,
+    opts: { commitTitle?: string; commitMessage?: string } = {},
   ): Promise<MergeResult> {
-    throw new Error(NOT_IMPLEMENTED);
+    if (method === 'rebase') {
+      throw new Error('Rebase merge is not available for GitLab merge requests');
+    }
+    const squash = method === 'squash';
+    const fields: Record<string, string | boolean> = { squash };
+    const message = [opts.commitTitle, opts.commitMessage].filter((part) => part && part.length > 0).join('\n\n');
+    if (message) fields[squash ? 'squash_commit_message' : 'merge_commit_message'] = message;
+
+    try {
+      const stdout = await this.glab(
+        buildGlabArgs(repo.host, `${this.mrPath(repo, number)}/merge`, { method: 'PUT', fields }),
+        repo,
+      );
+      const response = JSON.parse(stdout.trim()) as {
+        state?: string;
+        merge_commit_sha?: string | null;
+        squash_commit_sha?: string | null;
+        merge_when_pipeline_succeeds?: boolean;
+      };
+      const merged = response.state === 'merged';
+      const result: MergeResult = {
+        merged,
+        sha: response.merge_commit_sha ?? response.squash_commit_sha ?? null,
+      };
+      if (!merged && response.merge_when_pipeline_succeeds === true) {
+        result.message = 'Merge will happen when the pipeline succeeds';
+      }
+      return result;
+    } catch (error) {
+      if (error instanceof GlabApiError && error.status != null && MERGE_REFUSAL_STATUSES.has(error.status)) {
+        throw new Error(gitlabErrorMessage(error));
+      }
+      throw error;
+    } finally {
+      this.clearMergeRequestCache(repo, number);
+    }
   }
 
-  // ----- Issues: Task 5 ----------------------------------------------------
+  // ----- Issues: Task 6 ----------------------------------------------------
 
   async listIssues(_w: string, _r: RepoRef, _o?: GithubIssueListOptions): Promise<HostedIssueRow[]> {
     throw new Error(NOT_IMPLEMENTED);
