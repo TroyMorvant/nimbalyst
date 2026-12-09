@@ -1,8 +1,11 @@
 /** Shared lazy wiring for the PR and issue handlers. */
 
 import { getDatabase } from '../database/initialize';
-import { getEffectiveGhAccount } from '../utils/store';
+import { getEffectiveGhAccount, getSourceHostOverride } from '../utils/store';
 import { GhApiService } from './GhApiService';
+import { ghCliDetector } from './GhCliDetector';
+import { GitStatusService } from './GitStatusService';
+import { ProviderRegistry } from './sourceHost/ProviderRegistry';
 import { createGithubIssuesStore, type GithubIssuesStore } from './GithubIssuesStore';
 import {
   getPullRequestPollScheduler,
@@ -14,6 +17,7 @@ import { createPullRequestsStore, type PullRequestsStore } from './PullRequestsS
 let pullRequestsStore: PullRequestsStore | null = null;
 let githubIssuesStore: GithubIssuesStore | null = null;
 let apiService: GhApiService | null = null;
+let providerRegistry: ProviderRegistry | null = null;
 
 function database() {
   const db = getDatabase();
@@ -40,6 +44,19 @@ export function getGithubApiService(): GhApiService {
     );
   }
   return apiService;
+}
+
+export function getProviderRegistry(): ProviderRegistry {
+  if (!providerRegistry) {
+    const gitStatusService = new GitStatusService();
+    providerRegistry = new ProviderRegistry({
+      detectRemote: (workspacePath) => gitStatusService.detectSourceRemote(workspacePath),
+      getOverride: getSourceHostOverride,
+      probes: { github: ghCliDetector },
+      providers: {},
+    });
+  }
+  return providerRegistry;
 }
 
 export function getGithubPollScheduler(): PullRequestPollScheduler {
