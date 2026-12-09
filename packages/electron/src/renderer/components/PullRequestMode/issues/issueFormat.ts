@@ -4,7 +4,7 @@
 
 import type { CSSProperties } from 'react';
 import type { EditorContextItem } from '@nimbalyst/runtime';
-import type { GithubIssueRow } from '../../../services/RendererGithubIssueService';
+import type { HostedIssueRow } from '../../../services/RendererGithubIssueService';
 
 /**
  * Tint a label chip with the color GitHub assigned it, falling back to muted
@@ -32,12 +32,12 @@ export function issueContextPath(remote: string, issueNumber: number): string {
   return `issue://${remote}/${issueNumber}`;
 }
 
-export function issueHtmlUrl(issue: GithubIssueRow, remote: string): string {
+export function issueHtmlUrl(issue: HostedIssueRow, remote: string): string {
   return issue.htmlUrl || `https://github.com/${remote}/issues/${issue.number}`;
 }
 
 /** Upstream state as one human phrase ("closed as not planned"). */
-export function issueStateLabel(issue: GithubIssueRow): string {
+export function issueStateLabel(issue: HostedIssueRow): string {
   if (issue.state === 'open') return 'open';
   if (issue.stateReason === 'not_planned') return 'closed as not planned';
   return 'closed';
@@ -60,7 +60,7 @@ export function excerptBody(body: string | null, limit = BODY_EXCERPT_CHARS): st
 /** Compact, bounded identity card sent with each prompt while an issue is selected. */
 export function buildIssueContextItem(
   remote: string,
-  issue: GithubIssueRow,
+  issue: HostedIssueRow,
   linkedPrNumbers: ReadonlyArray<number> = [],
 ): EditorContextItem {
   const labels = issue.labels.length > 0

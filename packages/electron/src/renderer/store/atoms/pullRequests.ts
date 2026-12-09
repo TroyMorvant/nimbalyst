@@ -8,7 +8,7 @@
 import { atom } from 'jotai';
 import { store } from '@nimbalyst/runtime/store';
 import type {
-  PullRequestRow,
+  ChangeRequestRow,
 } from '../../services/RendererPullRequestService';
 import type { GhCliStatus } from '../../services/RendererGhCliService';
 
@@ -38,7 +38,7 @@ export const prRemoteAtom = atom<PrRemoteInfo | null>(null);
  * Cached PR list for the active workspace. Replaced wholesale by the mode
  * component after each `pr:list` fetch / `pr:list-updated` broadcast.
  */
-export const prListAtom = atom<PullRequestRow[]>([]);
+export const prListAtom = atom<ChangeRequestRow[]>([]);
 
 export const prListLoadingAtom = atom<boolean>(false);
 export const prListErrorAtom = atom<string | null>(null);

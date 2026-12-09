@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Provider as JotaiProvider } from 'jotai';
 import { store } from '@nimbalyst/runtime/store';
-import type { PullRequestRow } from '../../../services/RendererPullRequestService';
+import type { ChangeRequestRow } from '../../../services/RendererPullRequestService';
 import {
   initPrModeLayout,
   prListAtom,
@@ -120,7 +120,7 @@ vi.mock('../PullRequestDetail', () => ({
   ),
 }));
 
-const pr: PullRequestRow = {
+const pr: ChangeRequestRow = {
   id: 'pr-1408',
   workspaceId: '/workspace',
   remote: 'nimbalyst/nimbalyst',
@@ -150,7 +150,7 @@ const pr: PullRequestRow = {
   fetchedAt: 3,
 };
 
-const otherPr: PullRequestRow = { ...pr, id: 'pr-1409', number: 1409, title: 'Another PR' };
+const otherPr: ChangeRequestRow = { ...pr, id: 'pr-1409', number: 1409, title: 'Another PR' };
 
 describe('PullRequestMode review session action', () => {
   const invoke = vi.fn();

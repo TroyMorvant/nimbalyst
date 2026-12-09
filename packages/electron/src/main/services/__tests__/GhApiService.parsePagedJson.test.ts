@@ -40,14 +40,14 @@ describe('buildApiArgs', () => {
   it('omits --cache while paginating', () => {
     // gh's page-merging races against its own on-disk cache, so the two flags
     // must never be combined.
-    const args = buildApiArgs('repos/o/r/pulls', { cacheSeconds: 60, paginate: true });
+    const args = buildApiArgs('repos/o/r/pulls', { hostname: 'github.com', cacheSeconds: 60, paginate: true });
 
     expect(args).toContain('--paginate');
     expect(args).not.toContain('--cache');
   });
 
   it('caches single-page requests', () => {
-    expect(buildApiArgs('repos/o/r', { cacheSeconds: 60 })).toEqual(
+    expect(buildApiArgs('repos/o/r', { hostname: 'github.com', cacheSeconds: 60 })).toEqual(
       expect.arrayContaining(['--cache', '60s']),
     );
   });

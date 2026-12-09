@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { GithubIssueRow } from '../../../services/RendererGithubIssueService';
+import type { HostedIssueRow } from '../../../services/RendererGithubIssueService';
 import {
   useGithubPanelAiContext,
   type GithubPanelAiContext,
@@ -15,7 +15,7 @@ const EMPTY_LINKED_PRS: ReadonlyArray<number> = [];
  */
 export function useIssueAiContext(
   remote: string | null,
-  selectedIssue: GithubIssueRow | null,
+  selectedIssue: HostedIssueRow | null,
   isActive: boolean,
   /** Must be referentially stable — a new array each render republishes the card. */
   linkedPrNumbers: ReadonlyArray<number> = EMPTY_LINKED_PRS,

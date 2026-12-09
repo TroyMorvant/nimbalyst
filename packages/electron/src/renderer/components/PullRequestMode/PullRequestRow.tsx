@@ -9,12 +9,12 @@
 import type { JSX } from 'react';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import type { TrackerRecord } from '@nimbalyst/runtime/core/TrackerRecord';
-import type { PullRequestRow as PullRequestRowData } from '../../services/RendererPullRequestService';
+import type { ChangeRequestRow } from '../../services/RendererPullRequestService';
 import { formatRelative } from './prFormat';
 import { PrTrackerBadge } from './PrTrackerBadge';
 
 interface PullRequestRowProps {
-  pr: PullRequestRowData;
+  pr: ChangeRequestRow;
   selected: boolean;
   onSelect: (id: string) => void;
   /** Primary tracker item referencing this PR (badge source); null when untracked. */
@@ -24,7 +24,7 @@ interface PullRequestRowProps {
 }
 
 function stateBadge(
-  pr: PullRequestRowData,
+  pr: ChangeRequestRow,
 ): { label: string; className: string; icon: string } | null {
   if (pr.isDraft) {
     return { label: 'Draft', className: 'text-nim-muted bg-nim-tertiary', icon: 'edit_note' };
@@ -39,7 +39,7 @@ function stateBadge(
   }
 }
 
-function ciIcon(ci: PullRequestRowData['ciStatus']): { icon: string; className: string } | null {
+function ciIcon(ci: ChangeRequestRow['ciStatus']): { icon: string; className: string } | null {
   switch (ci) {
     case 'success':
       return { icon: 'check_circle', className: 'text-nim-success' };

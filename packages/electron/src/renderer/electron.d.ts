@@ -79,7 +79,7 @@ interface PullRequestReviewer {
   state: string;
 }
 
-interface PullRequestRow {
+interface ChangeRequestRow {
   id: string;
   workspaceId: string;
   remote: string;
@@ -109,7 +109,7 @@ interface PullRequestRow {
   fetchedAt: number;
 }
 
-interface PullRequestFileRow {
+interface ChangeRequestFileRow {
   prId: string;
   path: string;
   status: 'added' | 'modified' | 'removed' | 'renamed';
@@ -120,7 +120,7 @@ interface PullRequestFileRow {
   fetchedAt: number;
 }
 
-interface PullRequestCommitRow {
+interface ChangeRequestCommitRow {
   prId: string;
   sha: string;
   message: string;
@@ -130,7 +130,7 @@ interface PullRequestCommitRow {
   deletions: number;
 }
 
-interface PullRequestCheckRow {
+interface ChangeRequestCheckRow {
   prId: string;
   checkName: string;
   status: 'queued' | 'in_progress' | 'completed';
@@ -160,7 +160,7 @@ interface PullRequestTimelineEntry {
   url: string | null;
 }
 
-interface PullRequestListFilters {
+interface ChangeRequestListFilters {
   state?: 'open' | 'closed' | 'all';
   awaitingMyReview?: boolean;
   createdByMe?: boolean;
@@ -1803,18 +1803,18 @@ interface ElectronAPI {
   prList: (
     workspaceId: string,
     remote: string,
-    filters?: PullRequestListFilters,
-  ) => Promise<{ success: boolean; error?: string; data?: PullRequestRow[] }>;
+    filters?: ChangeRequestListFilters,
+  ) => Promise<{ success: boolean; error?: string; data?: ChangeRequestRow[] }>;
   prGet: (
     workspaceId: string,
     remote: string,
     number: number,
-  ) => Promise<{ success: boolean; error?: string; data?: PullRequestRow }>;
+  ) => Promise<{ success: boolean; error?: string; data?: ChangeRequestRow }>;
   prFiles: (
     workspaceId: string,
     remote: string,
     number: number,
-  ) => Promise<{ success: boolean; error?: string; data?: PullRequestFileRow[] }>;
+  ) => Promise<{ success: boolean; error?: string; data?: ChangeRequestFileRow[] }>;
   prFileContents: (
     workspaceId: string,
     remote: string,
@@ -1825,12 +1825,12 @@ interface ElectronAPI {
     workspaceId: string,
     remote: string,
     number: number,
-  ) => Promise<{ success: boolean; error?: string; data?: PullRequestCommitRow[] }>;
+  ) => Promise<{ success: boolean; error?: string; data?: ChangeRequestCommitRow[] }>;
   prChecks: (
     workspaceId: string,
     remote: string,
     number: number,
-  ) => Promise<{ success: boolean; error?: string; data?: PullRequestCheckRow[] }>;
+  ) => Promise<{ success: boolean; error?: string; data?: ChangeRequestCheckRow[] }>;
   prConversation: (
     workspaceId: string,
     remote: string,

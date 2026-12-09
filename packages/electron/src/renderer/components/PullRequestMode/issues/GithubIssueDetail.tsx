@@ -19,7 +19,7 @@ import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import { githubIssueDetailAtom } from '../../../store/atoms/githubIssues';
 import {
   getGithubIssueService,
-  type GithubIssueRow,
+  type HostedIssueRow,
 } from '../../../services/RendererGithubIssueService';
 import { formatRelative } from '../prFormat';
 import { PullRequestActionError } from '../PullRequestActionError';
@@ -37,7 +37,7 @@ interface GithubIssueDetailProps {
   workspaceId: string;
   remote: string;
   /** The selected row from the list cache. */
-  issue: GithubIssueRow;
+  issue: HostedIssueRow;
   activeTab: IssueDetailTab;
   onTabChange: (tab: IssueDetailTab) => void;
   /** Starts an agent session with `/investigate <issue-url>` prefilled. */

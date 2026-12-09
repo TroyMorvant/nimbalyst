@@ -36,7 +36,7 @@ import { navigateToTrackerItem } from '../../trackerNavigation';
 import { navigateToPullRequest } from '../../../../store/atoms/pullRequests';
 import { setWindowModeAtom } from '../../../../store/atoms/windowMode';
 import { dispatchOpenSessionInTab } from '../../../../store/actions/sessionHistoryActions';
-import type { GithubIssueRow } from '../../../../services/RendererGithubIssueService';
+import type { HostedIssueRow } from '../../../../services/RendererGithubIssueService';
 import { compareTrackerUpdatedAtDesc } from '../../prTrackerSort';
 import { GithubTrackerBadge, trackerColorStyle } from '../../githubTrackerBadge';
 import { PullRequestActionError } from '../../PullRequestActionError';
@@ -50,7 +50,7 @@ import { IssueLocalSection as Panel } from './IssueLocalSection';
 interface IssueLocalTabProps {
   workspaceId: string;
   remote: string;
-  issue: GithubIssueRow;
+  issue: HostedIssueRow;
   /** Tracker items, overlay, and sessions for this issue, resolved by the panel. */
   context: IssueTrackerContext;
   /** PR numbers referencing this issue, resolved by the panel. */

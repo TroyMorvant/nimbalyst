@@ -18,7 +18,7 @@ import { useAtomValue } from 'jotai';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import { trackerItemsMapAtom } from '@nimbalyst/runtime/plugins/TrackerPlugin/trackerDataAtoms';
 import { githubIssueListAtom } from '../../../store/atoms/githubIssues';
-import type { GithubIssueRow } from '../../../services/RendererGithubIssueService';
+import type { HostedIssueRow } from '../../../services/RendererGithubIssueService';
 import { prListAtom, prModeLayoutAtom } from '../../../store/atoms/pullRequests';
 import { getGithubIssueService } from '../../../services/RendererGithubIssueService';
 import { dispatchCreateNewSession } from '../../../store/actions/sessionHistoryActions';
@@ -158,7 +158,7 @@ export function useIssuePanel({
    * `linkSessionsToPrTrackers`.
    */
   const linkSessionToIssueTrackers = useCallback(
-    async (sessionId: string, issue: GithubIssueRow) => {
+    async (sessionId: string, issue: HostedIssueRow) => {
       // Read from the active schema: a workspace's own triage schema may not
       // offer `investigating`, and then the overlay keeps its status.
       const status = resolveStartedStatus(ISSUE_OVERLAY_TYPE, INVESTIGATE_STATUS_NAMES);

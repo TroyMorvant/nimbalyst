@@ -117,7 +117,7 @@ describe('ProviderRegistry.resolve', () => {
 
 describe('ProviderRegistry.getProvider', () => {
   it('returns a registered provider and throws for a missing one', () => {
-    const github: SourceHostProvider = { id: 'github' };
+    const github = { id: 'github' } as SourceHostProvider;
     const registry = new ProviderRegistry({
       detectRemote: async () => null,
       getOverride: () => undefined,

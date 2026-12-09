@@ -3,7 +3,7 @@
  */
 
 import type { EditorContextItem } from '@nimbalyst/runtime';
-import type { PullRequestRow } from '../../services/RendererPullRequestService';
+import type { ChangeRequestRow } from '../../services/RendererPullRequestService';
 
 /** Compact relative time ("just now", "5m ago", "3d ago", "2mo ago", "1y ago"). */
 export function formatRelative(ms: number): string {
@@ -47,7 +47,7 @@ export function prContextPath(remote: string, prNumber: number): string {
   return `pr://${remote}/${prNumber}`;
 }
 
-function htmlUrlOf(pr: PullRequestRow, remote: string): string {
+function htmlUrlOf(pr: ChangeRequestRow, remote: string): string {
   const raw = pr.raw as { html_url?: unknown } | null;
   return raw && typeof raw.html_url === 'string'
     ? raw.html_url
@@ -55,7 +55,7 @@ function htmlUrlOf(pr: PullRequestRow, remote: string): string {
 }
 
 /** Compact, bounded identity card sent with each prompt while a PR is selected. */
-export function buildPrContextItem(remote: string, pr: PullRequestRow): EditorContextItem {
+export function buildPrContextItem(remote: string, pr: ChangeRequestRow): EditorContextItem {
   const author = pr.authorLogin ?? 'unknown';
   const labels = pr.labels.length > 0 ? pr.labels.join(', ') : 'none';
   const reviewers = pr.reviewers.length > 0

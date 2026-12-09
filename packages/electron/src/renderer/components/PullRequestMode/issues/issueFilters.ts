@@ -10,7 +10,7 @@
 import type { TrackerRecord } from '@nimbalyst/runtime/core/TrackerRecord';
 import { getRecordStatus } from '@nimbalyst/runtime/plugins/TrackerPlugin/trackerRecordAccessors';
 import { isTerminalStatus } from '@nimbalyst/tracker-schema';
-import type { GithubIssueRow } from '../../../services/RendererGithubIssueService';
+import type { HostedIssueRow } from '../../../services/RendererGithubIssueService';
 import {
   detectGithubIssueDivergence,
   type GithubIssueDivergenceResult,
@@ -140,7 +140,7 @@ export interface IssueDivergentCopy {
 }
 
 /** The upstream facts divergence is measured against. */
-export type UpstreamIssueFacts = Pick<GithubIssueRow, 'number' | 'state' | 'title' | 'labels'>;
+export type UpstreamIssueFacts = Pick<HostedIssueRow, 'number' | 'state' | 'title' | 'labels'>;
 
 function importerUrn(remote: string, number: number): string {
   return `github://${remote.toLowerCase()}#${number}`;
@@ -247,7 +247,7 @@ export function collectImportedIssueCopies(
 }
 
 export interface IssueAttentionInput {
-  issues: ReadonlyArray<GithubIssueRow>;
+  issues: ReadonlyArray<HostedIssueRow>;
   remote: string | null;
   /** Tracker items referencing each issue number (see issueReferences.ts). */
   referencesByIssue: ReadonlyMap<number, ReadonlyArray<TrackerRecord>>;
@@ -292,7 +292,7 @@ export function collectIssueAttention({
 }
 
 export interface IssueNarrowing {
-  issues: ReadonlyArray<GithubIssueRow>;
+  issues: ReadonlyArray<HostedIssueRow>;
   activeFilters: ReadonlyArray<IssueFilterChip>;
   search: string;
   sortKey: PrSortKey;
@@ -321,7 +321,7 @@ export function selectVisibleIssues({
   localStatusesByIssue,
   attentionFilters = [],
   attentionByIssue,
-}: IssueNarrowing): GithubIssueRow[] {
+}: IssueNarrowing): HostedIssueRow[] {
   let rows = [...issues];
 
   // Like the local statuses below, a union: picking both attention chips asks

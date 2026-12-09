@@ -11,6 +11,8 @@ vi.mock('electron-log/main', () => ({
 
 import { PullRequestPollScheduler } from '../PullRequestPollScheduler';
 
+const REPO = { provider: 'github', host: 'github.com', path: 'owner/repo' };
+
 describe('PullRequestPollScheduler issue lane', () => {
   const send = vi.fn();
   const listPullRequests = vi.fn();
@@ -48,7 +50,7 @@ describe('PullRequestPollScheduler issue lane', () => {
     await scheduler.pollNow('/workspace');
 
     expect(listPullRequests).toHaveBeenCalledTimes(2);
-    expect(listPullRequests).toHaveBeenNthCalledWith(1, '/workspace', 'owner/repo', {
+    expect(listPullRequests).toHaveBeenNthCalledWith(1, '/workspace', REPO, {
       state: 'open',
     });
     expect(listIssues).toHaveBeenCalledTimes(2);
@@ -62,7 +64,7 @@ describe('PullRequestPollScheduler issue lane', () => {
     expect(setIssuePollCursor).toHaveBeenNthCalledWith(
       1,
       '/workspace',
-      'owner/repo',
+      REPO,
       Date.parse('2026-08-11T12:00:00Z'),
     );
     expect(send).toHaveBeenCalledWith('pr:list-updated', {
@@ -90,7 +92,7 @@ describe('PullRequestPollScheduler issue lane', () => {
     scheduler.start('/workspace', '/workspace', 'owner/repo');
     await scheduler.pollNow('/workspace');
 
-    expect(listIssues).toHaveBeenCalledWith('/workspace', 'owner/repo', {
+    expect(listIssues).toHaveBeenCalledWith('/workspace', REPO, {
       state: 'all',
       since: '2026-08-10T09:30:00.000Z',
     });

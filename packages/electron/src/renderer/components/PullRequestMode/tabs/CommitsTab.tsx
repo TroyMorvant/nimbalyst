@@ -7,20 +7,20 @@ import { useEffect, useState } from 'react';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import {
   getPullRequestService,
-  type PullRequestRow,
-  type PullRequestCommitRow,
+  type ChangeRequestRow,
+  type ChangeRequestCommitRow,
 } from '../../../services/RendererPullRequestService';
 import { formatRelative } from '../prFormat';
 
 interface CommitsTabProps {
   workspaceId: string;
   remote: string;
-  pr: PullRequestRow;
+  pr: ChangeRequestRow;
   refreshToken: number;
 }
 
 export function CommitsTab({ workspaceId, remote, pr, refreshToken }: CommitsTabProps): JSX.Element {
-  const [commits, setCommits] = useState<PullRequestCommitRow[]>([]);
+  const [commits, setCommits] = useState<ChangeRequestCommitRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copiedSha, setCopiedSha] = useState<string | null>(null);

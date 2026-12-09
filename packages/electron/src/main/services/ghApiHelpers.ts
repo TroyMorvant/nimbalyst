@@ -18,7 +18,7 @@ export class GhApiError extends Error {
 /** Find the endpoint in a `gh api` argv list, including mutations with leading flags. */
 export function getGhApiEndpoint(args: string[]): string {
   const valueOptions = new Set([
-    '-X', '--method', '-H', '--header', '-f', '--raw-field', '-F', '--field', '--cache',
+    '--hostname', '-X', '--method', '-H', '--header', '-f', '--raw-field', '-F', '--field', '--cache',
   ]);
   for (let index = args[0] === 'api' ? 1 : 0; index < args.length; index += 1) {
     const arg = args[index];
@@ -100,6 +100,11 @@ export function normalizeGithubSince(since: string | undefined): string | undefi
   return new Date(time).toISOString();
 }
 
+/** `gh api` with an explicit `--hostname`, so every call routes to the repo's host (github.com or GitHub Enterprise). */
+export function ghApiPrefix(hostname: string): string[] {
+  return ['api', '--hostname', hostname];
+}
+
 /**
  * Exported for tests. `--cache` is deliberately dropped whenever `--paginate`
  * is set: gh merges pages by splicing the page bodies together, and that
@@ -109,10 +114,10 @@ export function normalizeGithubSince(since: string | undefined): string | undefi
  */
 export function buildApiArgs(
   endpoint: string,
-  options: { cacheSeconds?: number; paginate?: boolean } = {},
+  options: { hostname: string; cacheSeconds?: number; paginate?: boolean },
 ): string[] {
   const args = [
-    'api',
+    ...ghApiPrefix(options.hostname),
     endpoint,
     '-H',
     'Accept: application/vnd.github+json',

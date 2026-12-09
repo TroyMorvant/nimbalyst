@@ -2,7 +2,7 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { PullRequestRow } from '../../../services/RendererPullRequestService';
+import type { ChangeRequestRow } from '../../../services/RendererPullRequestService';
 import { PullRequestDetail } from '../PullRequestDetail';
 import { buildReviewContributionDraft } from '../prFormat';
 
@@ -19,7 +19,7 @@ vi.mock('../tabs/ChecksTab', () => ({ ChecksTab: () => null }));
 
 afterEach(cleanup);
 
-const pr: PullRequestRow = {
+const pr: ChangeRequestRow = {
   id: 'pr-809',
   workspaceId: '/workspace',
   remote: 'nimbalyst/nimbalyst',

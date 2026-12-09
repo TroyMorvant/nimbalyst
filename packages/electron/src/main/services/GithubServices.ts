@@ -53,7 +53,7 @@ export function getProviderRegistry(): ProviderRegistry {
       detectRemote: (workspacePath) => gitStatusService.detectSourceRemote(workspacePath),
       getOverride: getSourceHostOverride,
       probes: { github: ghCliDetector },
-      providers: {},
+      providers: { github: getGithubApiService() },
     });
   }
   return providerRegistry;

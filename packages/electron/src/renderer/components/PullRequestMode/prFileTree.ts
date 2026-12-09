@@ -1,14 +1,14 @@
-import type { PullRequestFileRow } from '../../services/RendererPullRequestService';
+import type { ChangeRequestFileRow } from '../../services/RendererPullRequestService';
 
 export interface PrDirectoryNode {
   path: string;
   displayPath: string;
-  files: PullRequestFileRow[];
+  files: ChangeRequestFileRow[];
   subdirectories: Map<string, PrDirectoryNode>;
   fileCount: number;
 }
 
-export function buildPrDirectoryTree(files: PullRequestFileRow[]): PrDirectoryNode {
+export function buildPrDirectoryTree(files: ChangeRequestFileRow[]): PrDirectoryNode {
   const root: PrDirectoryNode = {
     path: '',
     displayPath: '',

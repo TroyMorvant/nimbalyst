@@ -22,7 +22,7 @@ import {
 } from '../../store/atoms/pullRequests';
 import {
   getPullRequestService,
-  type PullRequestRow,
+  type ChangeRequestRow,
 } from '../../services/RendererPullRequestService';
 import { buildPrUrl } from '@nimbalyst/runtime/plugins/TrackerPlugin/prReferences';
 import { findPrOverlay, planPrReviewOverlayWrite, resolveReviewStatus } from './prOverlay';
@@ -160,7 +160,7 @@ export function usePullRequestPanel({
    * nobody had triaged kept no record of its review session, and the chat pane
    * showed "No related AI session" once you came back to it (NIM-7657).
    */
-  const linkSessionsToPrTrackers = useCallback(async (sessionIds: string[], pr: PullRequestRow) => {
+  const linkSessionsToPrTrackers = useCallback(async (sessionIds: string[], pr: ChangeRequestRow) => {
     if (!remote || sessionIds.length === 0) return;
     const references = trackerReferences.get(pr.number) ?? [];
     const itemIds = new Set(references.map((item) => item.id));

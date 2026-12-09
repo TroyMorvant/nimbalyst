@@ -8,28 +8,28 @@
  */
 
 import type {
-  PullRequestRow as MainPullRequestRow,
-  PullRequestFileRow as MainPullRequestFileRow,
-  PullRequestCommitRow as MainPullRequestCommitRow,
-  PullRequestCheckRow as MainPullRequestCheckRow,
+  ChangeRequestRow as MainChangeRequestRow,
+  ChangeRequestFileRow as MainChangeRequestFileRow,
+  ChangeRequestCommitRow as MainChangeRequestCommitRow,
+  ChangeRequestCheckRow as MainChangeRequestCheckRow,
   Reviewer as MainPullRequestReviewer,
 } from '../../main/services/PullRequestsStore';
 import type {
   TimelineEntry as MainPullRequestTimelineEntry,
-  ListFilters as MainPullRequestListFilters,
+  ListFilters as MainChangeRequestListFilters,
   MergeMethod as MainMergeMethod,
   ReviewThread as MainReviewThread,
   ReviewThreadsResult as MainReviewThreadsResult,
 } from '../../main/services/GhApiService';
 import type { PrPermissions as MainPrPermissions } from '../../main/services/prPermissions';
 
-export type PullRequestRow = MainPullRequestRow;
-export type PullRequestFileRow = MainPullRequestFileRow;
-export type PullRequestCommitRow = MainPullRequestCommitRow;
-export type PullRequestCheckRow = MainPullRequestCheckRow;
+export type ChangeRequestRow = MainChangeRequestRow;
+export type ChangeRequestFileRow = MainChangeRequestFileRow;
+export type ChangeRequestCommitRow = MainChangeRequestCommitRow;
+export type ChangeRequestCheckRow = MainChangeRequestCheckRow;
 export type PullRequestReviewer = MainPullRequestReviewer;
 export type PullRequestTimelineEntry = MainPullRequestTimelineEntry;
-export type PullRequestListFilters = MainPullRequestListFilters;
+export type ChangeRequestListFilters = MainChangeRequestListFilters;
 export type MergeMethod = MainMergeMethod;
 export type ReviewThread = MainReviewThread;
 export type ReviewThreadsResult = MainReviewThreadsResult;
@@ -65,18 +65,18 @@ export class RendererPullRequestService {
   async list(
     workspaceId: string,
     remote: string,
-    filters?: PullRequestListFilters,
-  ): Promise<PullRequestRow[]> {
+    filters?: ChangeRequestListFilters,
+  ): Promise<ChangeRequestRow[]> {
     const res = await requireApi().prList(workspaceId, remote, filters);
     return unwrap(res, 'pr:list');
   }
 
-  async get(workspaceId: string, remote: string, number: number): Promise<PullRequestRow> {
+  async get(workspaceId: string, remote: string, number: number): Promise<ChangeRequestRow> {
     const res = await requireApi().prGet(workspaceId, remote, number);
     return unwrap(res, 'pr:get');
   }
 
-  async files(workspaceId: string, remote: string, number: number): Promise<PullRequestFileRow[]> {
+  async files(workspaceId: string, remote: string, number: number): Promise<ChangeRequestFileRow[]> {
     const res = await requireApi().prFiles(workspaceId, remote, number);
     return unwrap(res, 'pr:files');
   }
@@ -96,7 +96,7 @@ export class RendererPullRequestService {
     workspaceId: string,
     remote: string,
     number: number,
-  ): Promise<PullRequestCommitRow[]> {
+  ): Promise<ChangeRequestCommitRow[]> {
     const res = await requireApi().prCommits(workspaceId, remote, number);
     return unwrap(res, 'pr:commits');
   }
@@ -105,7 +105,7 @@ export class RendererPullRequestService {
     workspaceId: string,
     remote: string,
     number: number,
-  ): Promise<PullRequestCheckRow[]> {
+  ): Promise<ChangeRequestCheckRow[]> {
     const res = await requireApi().prChecks(workspaceId, remote, number);
     return unwrap(res, 'pr:checks');
   }

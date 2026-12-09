@@ -18,7 +18,7 @@ import {
   setPrModeLayoutAtom,
   type PrDetailTab,
 } from '../../store/atoms/pullRequests';
-import type { PullRequestRow } from '../../services/RendererPullRequestService';
+import type { ChangeRequestRow } from '../../services/RendererPullRequestService';
 import { PullRequestActions } from './PullRequestActions';
 import { PrTrackerStrip } from './PrTrackerStrip';
 import { ConversationTab } from './tabs/ConversationTab';
@@ -30,7 +30,7 @@ import type { PrTrackerContext } from './usePrTrackerContext';
 interface PullRequestDetailProps {
   workspaceId: string;
   remote: string;
-  pr: PullRequestRow;
+  pr: ChangeRequestRow;
   /** Tracker items + linked sessions for this PR, resolved by the mode. */
   trackerContext: PrTrackerContext;
   onClose: () => void;
@@ -51,7 +51,7 @@ const TABS: { id: PrDetailTab; label: string }[] = [
 
 const DETAIL_POLL_MS = 60_000;
 
-function htmlUrlOf(pr: PullRequestRow): string | null {
+function htmlUrlOf(pr: ChangeRequestRow): string | null {
   const raw = pr.raw as { html_url?: unknown } | null;
   return raw && typeof raw.html_url === 'string' ? raw.html_url : null;
 }

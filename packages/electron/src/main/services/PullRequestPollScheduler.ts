@@ -22,6 +22,7 @@
 import { BrowserWindow } from 'electron';
 import log from 'electron-log/main';
 import type { GhApiService } from './GhApiService';
+import { githubRepoRefFromRemote } from './sourceHost/legacyRemote';
 
 const logger = log.scope('PullRequestPollScheduler');
 
@@ -174,7 +175,7 @@ export class PullRequestPollScheduler {
     entry.inFlight = true;
     try {
       try {
-        await this.service.listPullRequests(entry.workspaceId, entry.remote, { state: 'open' });
+        await this.service.listPullRequests(entry.workspaceId, githubRepoRefFromRemote(entry.remote), { state: 'open' });
         this.broadcastListUpdated('pr:list-updated', workspacePath, entry.remote);
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : 'unknown';
@@ -195,17 +196,17 @@ export class PullRequestPollScheduler {
           if (!entry.issueCursorLoaded) {
             entry.lastSuccessfulIssuePollAt = await this.service.getIssuePollCursor(
               entry.workspaceId,
-              entry.remote,
+              githubRepoRefFromRemote(entry.remote),
             );
             entry.issueCursorLoaded = true;
           }
-          await this.service.listIssues(entry.workspaceId, entry.remote, {
+          await this.service.listIssues(entry.workspaceId, githubRepoRefFromRemote(entry.remote), {
             state: 'all',
             ...(entry.lastSuccessfulIssuePollAt == null
               ? {}
               : { since: new Date(entry.lastSuccessfulIssuePollAt).toISOString() }),
           });
-          await this.service.setIssuePollCursor(entry.workspaceId, entry.remote, now);
+          await this.service.setIssuePollCursor(entry.workspaceId, githubRepoRefFromRemote(entry.remote), now);
           entry.lastSuccessfulIssuePollAt = now;
           this.broadcastListUpdated('issue:list-updated', workspacePath, entry.remote);
         } catch (error: unknown) {

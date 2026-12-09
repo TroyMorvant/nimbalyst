@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { PullRequestRow } from '../../services/RendererPullRequestService';
+import type { ChangeRequestRow } from '../../services/RendererPullRequestService';
 import { buildPrContextItem, prContextPath } from './prFormat';
 import {
   useGithubPanelAiContext,
@@ -14,7 +14,7 @@ export type PrAiContext = GithubPanelAiContext;
  */
 export function usePrAiContext(
   remote: string | null,
-  selectedPr: PullRequestRow | null,
+  selectedPr: ChangeRequestRow | null,
   isActive: boolean,
 ): PrAiContext {
   const path = isActive && remote && selectedPr

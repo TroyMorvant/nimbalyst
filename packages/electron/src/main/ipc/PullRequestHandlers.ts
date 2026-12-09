@@ -44,6 +44,7 @@ import {
   getGithubPullRequestsStore as getStore,
   stopGithubPollScheduler,
 } from '../services/GithubServices';
+import { githubRepoRefFromRemote } from '../services/sourceHost/legacyRemote';
 import { applyPrMergeToTrackers } from '../services/PrTrackerLifecycle';
 import {
   getGithubPrOverlayService,
@@ -52,10 +53,10 @@ import {
 } from '../services/GithubPrOverlayService';
 import { findPrReviewSessionIds } from '../services/prReviewSessionRecovery';
 import type {
-  PullRequestRow,
-  PullRequestFileRow,
-  PullRequestCommitRow,
-  PullRequestCheckRow,
+  ChangeRequestRow,
+  ChangeRequestFileRow,
+  ChangeRequestCommitRow,
+  ChangeRequestCheckRow,
 } from '../services/PullRequestsStore';
 import { errorResponse, ghErrorResponse, type IPCResponse } from './githubIpcErrors';
 
@@ -84,7 +85,7 @@ function emitPrListUpdated(workspacePath: string, remote: string): void {
 
 
 /** Resolve the PR's web URL from cache, falling back to a constructed github.com URL. */
-function resolvePrUrl(cached: PullRequestRow | null, remote: string, number: number): string {
+function resolvePrUrl(cached: ChangeRequestRow | null, remote: string, number: number): string {
   const raw = cached?.raw as { html_url?: unknown } | undefined;
   if (raw && typeof raw.html_url === 'string') return raw.html_url;
   return `https://github.com/${remote}/pull/${number}`;
@@ -219,12 +220,12 @@ export function registerPullRequestHandlers(): void {
       workspaceId: string,
       remote: string,
       filters: ListFilters = {},
-    ): Promise<IPCResponse<PullRequestRow[]>> => {
+    ): Promise<IPCResponse<ChangeRequestRow[]>> => {
       if (!workspaceId || !remote) {
         return { success: false, error: 'workspaceId and remote required' };
       }
       try {
-        const rows = await getService().listPullRequests(workspaceId, remote, filters);
+        const rows = await getService().listPullRequests(workspaceId, githubRepoRefFromRemote(remote), filters);
         return { success: true, data: rows };
       } catch (error: unknown) {
         logger.error('pr:list failed', { remote, error });
@@ -240,12 +241,12 @@ export function registerPullRequestHandlers(): void {
       workspaceId: string,
       remote: string,
       number: number,
-    ): Promise<IPCResponse<PullRequestRow>> => {
+    ): Promise<IPCResponse<ChangeRequestRow>> => {
       if (!workspaceId || !remote || !number) {
         return { success: false, error: 'workspaceId, remote, number required' };
       }
       try {
-        const row = await getService().getPullRequest(workspaceId, remote, number);
+        const row = await getService().getPullRequest(workspaceId, githubRepoRefFromRemote(remote), number);
         return { success: true, data: row };
       } catch (error: unknown) {
         logger.error('pr:get failed', { remote, number, error });
@@ -261,12 +262,12 @@ export function registerPullRequestHandlers(): void {
       workspaceId: string,
       remote: string,
       number: number,
-    ): Promise<IPCResponse<PullRequestFileRow[]>> => {
+    ): Promise<IPCResponse<ChangeRequestFileRow[]>> => {
       if (!workspaceId || !remote || !number) {
         return { success: false, error: 'workspaceId, remote, number required' };
       }
       try {
-        const files = await getService().getPullRequestFiles(workspaceId, remote, number);
+        const files = await getService().getPullRequestFiles(workspaceId, githubRepoRefFromRemote(remote), number);
         return { success: true, data: files };
       } catch (error: unknown) {
         logger.error('pr:files failed', { remote, number, error });
@@ -288,7 +289,7 @@ export function registerPullRequestHandlers(): void {
         return { success: false, error: 'workspaceId, remote, ref, path required' };
       }
       try {
-        const content = await getService().getFileContents(workspaceId, remote, ref, path);
+        const content = await getService().getFileContents(workspaceId, githubRepoRefFromRemote(remote), ref, path);
         return { success: true, data: { content } };
       } catch (error: unknown) {
         logger.error('pr:file-contents failed', { remote, ref, path, error });
@@ -304,12 +305,12 @@ export function registerPullRequestHandlers(): void {
       workspaceId: string,
       remote: string,
       number: number,
-    ): Promise<IPCResponse<PullRequestCommitRow[]>> => {
+    ): Promise<IPCResponse<ChangeRequestCommitRow[]>> => {
       if (!workspaceId || !remote || !number) {
         return { success: false, error: 'workspaceId, remote, number required' };
       }
       try {
-        const commits = await getService().getPullRequestCommits(workspaceId, remote, number);
+        const commits = await getService().getPullRequestCommits(workspaceId, githubRepoRefFromRemote(remote), number);
         return { success: true, data: commits };
       } catch (error: unknown) {
         logger.error('pr:commits failed', { remote, number, error });
@@ -325,12 +326,12 @@ export function registerPullRequestHandlers(): void {
       workspaceId: string,
       remote: string,
       number: number,
-    ): Promise<IPCResponse<PullRequestCheckRow[]>> => {
+    ): Promise<IPCResponse<ChangeRequestCheckRow[]>> => {
       if (!workspaceId || !remote || !number) {
         return { success: false, error: 'workspaceId, remote, number required' };
       }
       try {
-        const checks = await getService().getPullRequestChecks(workspaceId, remote, number);
+        const checks = await getService().getPullRequestChecks(workspaceId, githubRepoRefFromRemote(remote), number);
         return { success: true, data: checks };
       } catch (error: unknown) {
         logger.error('pr:checks failed', { remote, number, error });
@@ -352,7 +353,7 @@ export function registerPullRequestHandlers(): void {
         return { success: false, error: 'workspaceId, remote, number required' };
       }
       try {
-        const timeline = await getService().getConversation(workspaceId, remote, number, { noCache });
+        const timeline = await getService().getConversation(workspaceId, githubRepoRefFromRemote(remote), number, { noCache });
         return { success: true, data: timeline };
       } catch (error: unknown) {
         logger.error('pr:conversation failed', { remote, number, error });
@@ -373,7 +374,7 @@ export function registerPullRequestHandlers(): void {
         return { success: false, error: 'workspaceId, remote, number required' };
       }
       try {
-        const data = await getService().getReviewThreads(workspaceId, remote, number);
+        const data = await getService().getReviewThreads(workspaceId, githubRepoRefFromRemote(remote), number);
         return { success: true, data };
       } catch (error: unknown) {
         logger.error('pr:review-threads failed', { remote, number, error });
@@ -396,9 +397,9 @@ export function registerPullRequestHandlers(): void {
       try {
         const service = getService();
         if (number) {
-          await service.getPullRequest(workspaceId, remote, number);
+          await service.getPullRequest(workspaceId, githubRepoRefFromRemote(remote), number);
         } else {
-          await service.listPullRequests(workspaceId, remote, { state: 'open' });
+          await service.listPullRequests(workspaceId, githubRepoRefFromRemote(remote), { state: 'open' });
         }
         return { success: true, data: { fetchedAt: Date.now() } };
       } catch (error: unknown) {
@@ -423,12 +424,12 @@ export function registerPullRequestHandlers(): void {
       }
       try {
         const service = getService();
-        const caps = await service.getRepoCapabilities(workspaceId, remote);
+        const caps = await service.getRepoCapabilities(workspaceId, githubRepoRefFromRemote(remote));
 
         // Read PR state from cache; fall back to a fetch if not cached yet.
         let pr = await getStore().getByNumber(workspaceId, remote, number);
         if (!pr) {
-          pr = await service.getPullRequest(workspaceId, remote, number);
+          pr = await service.getPullRequest(workspaceId, githubRepoRefFromRemote(remote), number);
         }
         const raw = pr.raw as { mergeable_state?: unknown } | undefined;
         const mergeableState =
@@ -465,10 +466,10 @@ export function registerPullRequestHandlers(): void {
       }
       try {
         const service = getService();
-        await service.approvePullRequest(workspaceId, remote, number, body);
+        await service.approvePullRequest(workspaceId, githubRepoRefFromRemote(remote), number, body);
         // Refresh detail (cache-bypass) so the new review shows up; surface to
         // other windows.
-        await service.getPullRequest(workspaceId, remote, number, { noCache: true });
+        await service.getPullRequest(workspaceId, githubRepoRefFromRemote(remote), number, { noCache: true });
         emitPrListUpdated(workspaceId, remote);
         return { success: true, data: { ok: true } };
       } catch (error: unknown) {
@@ -492,7 +493,7 @@ export function registerPullRequestHandlers(): void {
       }
       try {
         const service = getService();
-        await service.commentOnPullRequest(workspaceId, remote, number, body.trim());
+        await service.commentOnPullRequest(workspaceId, githubRepoRefFromRemote(remote), number, body.trim());
         emitPrListUpdated(workspaceId, remote);
         return { success: true, data: { ok: true } };
       } catch (error: unknown) {
@@ -518,12 +519,12 @@ export function registerPullRequestHandlers(): void {
       }
       try {
         const service = getService();
-        const result = await service.mergePullRequest(workspaceId, remote, number, method, {
+        const result = await service.mergePullRequest(workspaceId, githubRepoRefFromRemote(remote), number, method, {
           commitTitle,
           commitMessage,
         });
         // Re-fetch (cache-bypass) so the PR flips to merged in the cache + UI.
-        await service.getPullRequest(workspaceId, remote, number, { noCache: true });
+        await service.getPullRequest(workspaceId, githubRepoRefFromRemote(remote), number, { noCache: true });
         emitPrListUpdated(workspaceId, remote);
         if (result.merged) {
           // Tracker lifecycle: prMergedStatus-role transition / merge comment

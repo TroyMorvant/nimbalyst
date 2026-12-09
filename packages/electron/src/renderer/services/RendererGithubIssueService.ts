@@ -7,16 +7,16 @@ import type {
   GithubIssueOverlayResult,
 } from "../../main/services/GithubIssueOverlayService";
 import type {
-  GithubIssueCommentRow as MainGithubIssueCommentRow,
-  GithubIssueEventRow as MainGithubIssueEventRow,
-  GithubIssueListFilters as MainGithubIssueListFilters,
-  GithubIssueRow as MainGithubIssueRow,
+  HostedIssueCommentRow as MainHostedIssueCommentRow,
+  HostedIssueEventRow as MainHostedIssueEventRow,
+  HostedIssueListFilters as MainHostedIssueListFilters,
+  HostedIssueRow as MainHostedIssueRow,
 } from "../../main/services/GithubIssuesStore";
 
-export type GithubIssueRow = MainGithubIssueRow;
-export type GithubIssueCommentRow = MainGithubIssueCommentRow;
-export type GithubIssueEventRow = MainGithubIssueEventRow;
-export type GithubIssueListFilters = MainGithubIssueListFilters;
+export type HostedIssueRow = MainHostedIssueRow;
+export type HostedIssueCommentRow = MainHostedIssueCommentRow;
+export type HostedIssueEventRow = MainHostedIssueEventRow;
+export type HostedIssueListFilters = MainHostedIssueListFilters;
 export type GithubIssueRefreshOptions = GithubIssueListOptions;
 export type { GithubIssueAdoptionResult };
 export type { GithubIssueOverlayResult };
@@ -51,8 +51,8 @@ export class RendererGithubIssueService {
   async list(
     workspacePath: string,
     remote: string,
-    filters?: GithubIssueListFilters
-  ): Promise<GithubIssueRow[]> {
+    filters?: HostedIssueListFilters
+  ): Promise<HostedIssueRow[]> {
     return unwrap(
       await api().invoke("issue:list", workspacePath, remote, filters),
       "issue:list"
@@ -63,7 +63,7 @@ export class RendererGithubIssueService {
     workspacePath: string,
     remote: string,
     number: number
-  ): Promise<GithubIssueRow> {
+  ): Promise<HostedIssueRow> {
     return unwrap(
       await api().invoke("issue:get", workspacePath, remote, number),
       "issue:get"
@@ -74,7 +74,7 @@ export class RendererGithubIssueService {
     workspacePath: string,
     remote: string,
     number: number
-  ): Promise<GithubIssueCommentRow[]> {
+  ): Promise<HostedIssueCommentRow[]> {
     return unwrap(
       await api().invoke("issue:comments", workspacePath, remote, number),
       "issue:comments"
@@ -85,7 +85,7 @@ export class RendererGithubIssueService {
     workspacePath: string,
     remote: string,
     number: number
-  ): Promise<GithubIssueEventRow[]> {
+  ): Promise<HostedIssueEventRow[]> {
     return unwrap(
       await api().invoke("issue:timeline", workspacePath, remote, number),
       "issue:timeline"
@@ -97,7 +97,7 @@ export class RendererGithubIssueService {
     remote: string,
     number: number,
     body: string
-  ): Promise<GithubIssueCommentRow> {
+  ): Promise<HostedIssueCommentRow> {
     return unwrap(
       await api().invoke("issue:comment", workspacePath, remote, number, body),
       "issue:comment"
@@ -109,7 +109,7 @@ export class RendererGithubIssueService {
     remote: string,
     number: number,
     state: "open" | "closed"
-  ): Promise<GithubIssueRow> {
+  ): Promise<HostedIssueRow> {
     return unwrap(
       await api().invoke(
         "issue:set-state",
@@ -126,7 +126,7 @@ export class RendererGithubIssueService {
     workspacePath: string,
     remote: string,
     options: GithubIssueRefreshOptions = { state: "all" }
-  ): Promise<GithubIssueRow[]> {
+  ): Promise<HostedIssueRow[]> {
     return unwrap(
       await api().invoke("issue:refresh", workspacePath, remote, options),
       "issue:refresh"

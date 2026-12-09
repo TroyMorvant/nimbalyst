@@ -14,14 +14,14 @@ import type { JSX } from 'react';
 import { useState } from 'react';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import { getGithubIssueService } from '../../../../services/RendererGithubIssueService';
-import type { GithubIssueRow } from '../../../../services/RendererGithubIssueService';
+import type { HostedIssueRow } from '../../../../services/RendererGithubIssueService';
 import { PullRequestActionError } from '../../PullRequestActionError';
 import { IssueLocalSection } from './IssueLocalSection';
 import type { IssueDivergentCopy } from '../issueFilters';
 
 interface IssueReconcileSectionProps {
   workspaceId: string;
-  issue: GithubIssueRow;
+  issue: HostedIssueRow;
   /** Local copies that have drifted; the section renders nothing when empty. */
   divergentCopies: ReadonlyArray<IssueDivergentCopy>;
   /** Display key for the tracker item behind each copy, by item id. */
@@ -29,7 +29,7 @@ interface IssueReconcileSectionProps {
 }
 
 /** One human-readable line per axis the reducer reported. */
-function divergenceLines(copy: IssueDivergentCopy, issue: GithubIssueRow): string[] {
+function divergenceLines(copy: IssueDivergentCopy, issue: HostedIssueRow): string[] {
   const lines: string[] = [];
   const { state, title, upstreamBodyChanged, addedUpstreamLabels } = copy.divergence;
   if (state) {
@@ -54,7 +54,7 @@ function CopyRow({
   label,
 }: {
   workspaceId: string;
-  issue: GithubIssueRow;
+  issue: HostedIssueRow;
   copy: IssueDivergentCopy;
   label: string;
 }): JSX.Element {

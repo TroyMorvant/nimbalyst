@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { PullRequestRow } from '../../../services/RendererPullRequestService';
+import type { ChangeRequestRow } from '../../../services/RendererPullRequestService';
 import {
   dismissEditorContextItem,
   getEditorContextEntry,
@@ -12,7 +12,7 @@ import { buildPrContextItem, prContextPath } from '../prFormat';
 import { usePrAiContext } from '../usePrAiContext';
 
 const remote = 'nimbalyst/nimbalyst';
-const pr: PullRequestRow = {
+const pr: ChangeRequestRow = {
   id: 'pr-1408',
   workspaceId: '/workspace',
   remote,
@@ -69,7 +69,7 @@ describe('PR AI context', () => {
 
   it('publishes, replaces, deactivates, and clears the selected PR context', async () => {
     const { result, rerender, unmount } = renderHook(
-      ({ selectedPr, isActive }: { selectedPr: PullRequestRow | null; isActive: boolean }) =>
+      ({ selectedPr, isActive }: { selectedPr: ChangeRequestRow | null; isActive: boolean }) =>
         usePrAiContext(remote, selectedPr, isActive),
       { initialProps: { selectedPr: pr, isActive: true } },
     );
@@ -104,7 +104,7 @@ describe('PR AI context', () => {
 
   it('preserves a dismissed PR chip across payload-only refreshes', () => {
     const { rerender, unmount } = renderHook(
-      ({ selectedPr }: { selectedPr: PullRequestRow }) =>
+      ({ selectedPr }: { selectedPr: ChangeRequestRow }) =>
         usePrAiContext(remote, selectedPr, true),
       { initialProps: { selectedPr: pr } },
     );

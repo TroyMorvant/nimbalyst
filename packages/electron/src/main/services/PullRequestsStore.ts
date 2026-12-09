@@ -24,7 +24,7 @@ export interface Reviewer {
   state: string;
 }
 
-export interface PullRequestRow {
+export interface ChangeRequestRow {
   id: string;
   workspaceId: string;
   remote: string;           // "owner/repo"
@@ -54,7 +54,7 @@ export interface PullRequestRow {
   fetchedAt: number;
 }
 
-export interface PullRequestFileRow {
+export interface ChangeRequestFileRow {
   prId: string;
   path: string;
   status: 'added' | 'modified' | 'removed' | 'renamed';
@@ -65,7 +65,7 @@ export interface PullRequestFileRow {
   fetchedAt: number;
 }
 
-export interface PullRequestCommitRow {
+export interface ChangeRequestCommitRow {
   prId: string;
   sha: string;
   message: string;
@@ -75,7 +75,7 @@ export interface PullRequestCommitRow {
   deletions: number;
 }
 
-export interface PullRequestCheckRow {
+export interface ChangeRequestCheckRow {
   prId: string;
   checkName: string;
   status: 'queued' | 'in_progress' | 'completed';
@@ -94,7 +94,7 @@ export interface PullRequestCheckRow {
   fetchedAt: number;
 }
 
-export interface PullRequestListFilters {
+export interface ChangeRequestListFilters {
   state?: 'open' | 'closed' | 'all';
   authorLogin?: string;
 }
@@ -187,7 +187,7 @@ function parseJson<T>(value: unknown, fallback: T): T {
   return value as T;
 }
 
-function rowToPullRequest(row: PullRequestDbRow): PullRequestRow {
+function rowToPullRequest(row: PullRequestDbRow): ChangeRequestRow {
   return {
     id: row.id,
     workspaceId: row.workspace_id,
@@ -195,20 +195,20 @@ function rowToPullRequest(row: PullRequestDbRow): PullRequestRow {
     number: row.number,
     title: row.title,
     body: row.body,
-    state: row.state as PullRequestRow['state'],
+    state: row.state as ChangeRequestRow['state'],
     isDraft: Boolean(row.is_draft),
     authorLogin: row.author_login,
     authorAvatarUrl: row.author_avatar_url,
     headRef: row.head_ref,
     headSha: row.head_sha,
     baseRef: row.base_ref,
-    mergeable: row.mergeable as PullRequestRow['mergeable'],
+    mergeable: row.mergeable as ChangeRequestRow['mergeable'],
     commentsCount: row.comments_count,
     reviewCommentsCount: row.review_comments_count,
     additions: row.additions,
     deletions: row.deletions,
     changedFiles: row.changed_files,
-    ciStatus: row.ci_status as PullRequestRow['ciStatus'],
+    ciStatus: row.ci_status as ChangeRequestRow['ciStatus'],
     reviewers: parseJson<Reviewer[]>(row.reviewers, []),
     labels: parseJson<string[]>(row.labels, []),
     raw: parseJson<unknown>(row.raw, null),
@@ -219,11 +219,11 @@ function rowToPullRequest(row: PullRequestDbRow): PullRequestRow {
   };
 }
 
-function rowToFile(row: PullRequestFileDbRow): PullRequestFileRow {
+function rowToFile(row: PullRequestFileDbRow): ChangeRequestFileRow {
   return {
     prId: row.pr_id,
     path: row.path,
-    status: row.status as PullRequestFileRow['status'],
+    status: row.status as ChangeRequestFileRow['status'],
     additions: row.additions,
     deletions: row.deletions,
     patch: row.patch,
@@ -232,7 +232,7 @@ function rowToFile(row: PullRequestFileDbRow): PullRequestFileRow {
   };
 }
 
-function rowToCommit(row: PullRequestCommitDbRow): PullRequestCommitRow {
+function rowToCommit(row: PullRequestCommitDbRow): ChangeRequestCommitRow {
   return {
     prId: row.pr_id,
     sha: row.sha,
@@ -244,12 +244,12 @@ function rowToCommit(row: PullRequestCommitDbRow): PullRequestCommitRow {
   };
 }
 
-function rowToCheck(row: PullRequestCheckDbRow): PullRequestCheckRow {
+function rowToCheck(row: PullRequestCheckDbRow): ChangeRequestCheckRow {
   return {
     prId: row.pr_id,
     checkName: row.check_name,
-    status: row.status as PullRequestCheckRow['status'],
-    conclusion: row.conclusion as PullRequestCheckRow['conclusion'],
+    status: row.status as ChangeRequestCheckRow['status'],
+    conclusion: row.conclusion as ChangeRequestCheckRow['conclusion'],
     detailsUrl: row.details_url,
     startedAt: toMillis(row.started_at),
     completedAt: toMillis(row.completed_at),
@@ -269,7 +269,7 @@ export function createPullRequestsStore(db: PGliteLike, ensureDbReady?: EnsureRe
      * Upsert a PR row. Compound unique on (workspace_id, remote, number)
      * resolves the conflict and updates every mutable column.
      */
-    async upsertOne(row: PullRequestRow): Promise<void> {
+    async upsertOne(row: ChangeRequestRow): Promise<void> {
       await ensureReady();
 
       const reviewersJson = JSON.stringify(row.reviewers ?? []);
@@ -349,14 +349,14 @@ export function createPullRequestsStore(db: PGliteLike, ensureDbReady?: EnsureRe
      * Upsert many PRs sequentially. Caller is responsible for grouping by
      * workspace; this method does no implicit filtering.
      */
-    async upsertList(rows: PullRequestRow[]): Promise<void> {
+    async upsertList(rows: ChangeRequestRow[]): Promise<void> {
       await ensureReady();
       for (const row of rows) {
         await this.upsertOne(row);
       }
     },
 
-    async list(workspaceId: string, filters: PullRequestListFilters = {}): Promise<PullRequestRow[]> {
+    async list(workspaceId: string, filters: ChangeRequestListFilters = {}): Promise<ChangeRequestRow[]> {
       await ensureReady();
 
       const clauses: string[] = ['workspace_id = $1'];
@@ -385,7 +385,7 @@ export function createPullRequestsStore(db: PGliteLike, ensureDbReady?: EnsureRe
       workspaceId: string,
       remote: string,
       number: number,
-    ): Promise<PullRequestRow | null> {
+    ): Promise<ChangeRequestRow | null> {
       await ensureReady();
 
       const { rows } = await db.query<PullRequestDbRow>(
@@ -412,7 +412,7 @@ export function createPullRequestsStore(db: PGliteLike, ensureDbReady?: EnsureRe
      * after a force-push) — the cached files for the previous sha must not
      * leak into the new commit's diff.
      */
-    async replaceFiles(prId: string, files: PullRequestFileRow[]): Promise<void> {
+    async replaceFiles(prId: string, files: ChangeRequestFileRow[]): Promise<void> {
       await ensureReady();
 
       await db.query('DELETE FROM pull_request_files WHERE pr_id = $1', [prId]);
@@ -443,7 +443,7 @@ export function createPullRequestsStore(db: PGliteLike, ensureDbReady?: EnsureRe
       }
     },
 
-    async getFiles(prId: string): Promise<PullRequestFileRow[]> {
+    async getFiles(prId: string): Promise<ChangeRequestFileRow[]> {
       await ensureReady();
       const { rows } = await db.query<PullRequestFileDbRow>(
         `SELECT * FROM pull_request_files WHERE pr_id = $1 ORDER BY path ASC`,
@@ -452,7 +452,7 @@ export function createPullRequestsStore(db: PGliteLike, ensureDbReady?: EnsureRe
       return rows.map(rowToFile);
     },
 
-    async replaceCommits(prId: string, commits: PullRequestCommitRow[]): Promise<void> {
+    async replaceCommits(prId: string, commits: ChangeRequestCommitRow[]): Promise<void> {
       await ensureReady();
 
       await db.query('DELETE FROM pull_request_commits WHERE pr_id = $1', [prId]);
@@ -481,7 +481,7 @@ export function createPullRequestsStore(db: PGliteLike, ensureDbReady?: EnsureRe
       }
     },
 
-    async getCommits(prId: string): Promise<PullRequestCommitRow[]> {
+    async getCommits(prId: string): Promise<ChangeRequestCommitRow[]> {
       await ensureReady();
       const { rows } = await db.query<PullRequestCommitDbRow>(
         `SELECT * FROM pull_request_commits WHERE pr_id = $1 ORDER BY authored_at ASC`,
@@ -490,7 +490,7 @@ export function createPullRequestsStore(db: PGliteLike, ensureDbReady?: EnsureRe
       return rows.map(rowToCommit);
     },
 
-    async replaceChecks(prId: string, checks: PullRequestCheckRow[]): Promise<void> {
+    async replaceChecks(prId: string, checks: ChangeRequestCheckRow[]): Promise<void> {
       await ensureReady();
 
       await db.query('DELETE FROM pull_request_checks WHERE pr_id = $1', [prId]);
@@ -522,7 +522,7 @@ export function createPullRequestsStore(db: PGliteLike, ensureDbReady?: EnsureRe
       }
     },
 
-    async getChecks(prId: string): Promise<PullRequestCheckRow[]> {
+    async getChecks(prId: string): Promise<ChangeRequestCheckRow[]> {
       await ensureReady();
       const { rows } = await db.query<PullRequestCheckDbRow>(
         `SELECT * FROM pull_request_checks WHERE pr_id = $1 ORDER BY check_name ASC`,

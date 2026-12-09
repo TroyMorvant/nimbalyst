@@ -30,7 +30,7 @@ import { trackerItemsMapAtom } from '@nimbalyst/runtime/plugins/TrackerPlugin/tr
 import { FloatingPortal, useFloatingMenu } from '../../../../hooks/useFloatingMenu';
 import {
   getGithubIssueService,
-  type GithubIssueRow,
+  type HostedIssueRow,
 } from '../../../../services/RendererGithubIssueService';
 import { GithubTrackerBadge } from '../../githubTrackerBadge';
 import { PullRequestActionError } from '../../PullRequestActionError';
@@ -42,7 +42,7 @@ import { IssueReconcileSection } from './IssueReconcileSection';
 interface IssueAdoptionPanelProps {
   workspaceId: string;
   remote: string;
-  issue: GithubIssueRow;
+  issue: HostedIssueRow;
   /** The `github-issue` overlay, or null while the issue has no local state. */
   overlay: TrackerRecord | null;
 }
@@ -99,7 +99,7 @@ function AdoptAction({
 }: {
   workspaceId: string;
   remote: string;
-  issue: GithubIssueRow;
+  issue: HostedIssueRow;
   onAdopted: (adoptedItemId: string) => void;
 }): JSX.Element {
   const types = useAdoptableTypes(workspaceId);

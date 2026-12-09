@@ -2,16 +2,17 @@ import { BrowserWindow } from "electron";
 import log from "electron-log/main";
 import type { GithubIssueListOptions } from "../services/GhApiService.issues";
 import type {
-  GithubIssueCommentRow,
-  GithubIssueEventRow,
-  GithubIssueListFilters,
-  GithubIssueRow,
+  HostedIssueCommentRow,
+  HostedIssueEventRow,
+  HostedIssueListFilters,
+  HostedIssueRow,
 } from "../services/GithubIssuesStore";
 import {
   getGithubApiService,
   getGithubIssuesStore,
   getGithubPollScheduler,
 } from "../services/GithubServices";
+import { githubRepoRefFromRemote } from "../services/sourceHost/legacyRemote";
 import {
   getGithubIssueAdoptionService,
   type GithubIssueAdoptionResult,
@@ -58,8 +59,8 @@ export function registerGithubIssueHandlers(): void {
       _event,
       workspacePath: string,
       remote: string,
-      filters: GithubIssueListFilters = {}
-    ): Promise<IPCResponse<GithubIssueRow[]>> => {
+      filters: HostedIssueListFilters = {}
+    ): Promise<IPCResponse<HostedIssueRow[]>> => {
       try {
         validateRoute(workspacePath, remote);
         if (filters.state) assertGithubIssueState(filters.state);
@@ -83,12 +84,12 @@ export function registerGithubIssueHandlers(): void {
       workspacePath: string,
       remote: string,
       number: number
-    ): Promise<IPCResponse<GithubIssueRow>> => {
+    ): Promise<IPCResponse<HostedIssueRow>> => {
       try {
         validateRoute(workspacePath, remote, number);
         const row = await getGithubApiService().getIssue(
           workspacePath,
-          remote,
+          githubRepoRefFromRemote(remote),
           number
         );
         return { success: true, data: row };
@@ -111,12 +112,12 @@ export function registerGithubIssueHandlers(): void {
       workspacePath: string,
       remote: string,
       number: number
-    ): Promise<IPCResponse<GithubIssueCommentRow[]>> => {
+    ): Promise<IPCResponse<HostedIssueCommentRow[]>> => {
       try {
         validateRoute(workspacePath, remote, number);
         const rows = await getGithubApiService().getIssueComments(
           workspacePath,
-          remote,
+          githubRepoRefFromRemote(remote),
           number
         );
         return { success: true, data: rows };
@@ -139,12 +140,12 @@ export function registerGithubIssueHandlers(): void {
       workspacePath: string,
       remote: string,
       number: number
-    ): Promise<IPCResponse<GithubIssueEventRow[]>> => {
+    ): Promise<IPCResponse<HostedIssueEventRow[]>> => {
       try {
         validateRoute(workspacePath, remote, number);
         const rows = await getGithubApiService().getIssueTimeline(
           workspacePath,
-          remote,
+          githubRepoRefFromRemote(remote),
           number
         );
         return { success: true, data: rows };
@@ -168,12 +169,12 @@ export function registerGithubIssueHandlers(): void {
       remote: string,
       number: number,
       body: string
-    ): Promise<IPCResponse<GithubIssueCommentRow>> => {
+    ): Promise<IPCResponse<HostedIssueCommentRow>> => {
       try {
         validateRoute(workspacePath, remote, number);
         const row = await getGithubApiService().commentOnIssue(
           workspacePath,
-          remote,
+          githubRepoRefFromRemote(remote),
           number,
           body
         );
@@ -199,13 +200,13 @@ export function registerGithubIssueHandlers(): void {
       remote: string,
       number: number,
       state: unknown
-    ): Promise<IPCResponse<GithubIssueRow>> => {
+    ): Promise<IPCResponse<HostedIssueRow>> => {
       try {
         validateRoute(workspacePath, remote, number);
         assertGithubWritableIssueState(state);
         const row = await getGithubApiService().setIssueState(
           workspacePath,
-          remote,
+          githubRepoRefFromRemote(remote),
           number,
           state
         );
@@ -231,12 +232,12 @@ export function registerGithubIssueHandlers(): void {
       workspacePath: string,
       remote: string,
       options: GithubIssueListOptions = { state: "all" }
-    ): Promise<IPCResponse<GithubIssueRow[]>> => {
+    ): Promise<IPCResponse<HostedIssueRow[]>> => {
       try {
         validateRoute(workspacePath, remote);
         const rows = await getGithubApiService().listIssues(
           workspacePath,
-          remote,
+          githubRepoRefFromRemote(remote),
           options
         );
         emitIssueListUpdated(workspacePath, remote);

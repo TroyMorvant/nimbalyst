@@ -13,13 +13,13 @@
 import type { JSX } from 'react';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import type { TrackerRecord } from '@nimbalyst/runtime/core/TrackerRecord';
-import type { GithubIssueRow as GithubIssueRowData } from '../../../services/RendererGithubIssueService';
+import type { HostedIssueRow } from '../../../services/RendererGithubIssueService';
 import { formatRelative } from '../prFormat';
 import { GithubTrackerBadge } from '../githubTrackerBadge';
 import { githubLabelStyle } from './issueFormat';
 
 interface GithubIssueRowProps {
-  issue: GithubIssueRowData;
+  issue: HostedIssueRow;
   selected: boolean;
   onSelect: (id: string) => void;
   /** This issue's `github-issue` overlay; null when it has no local state. */

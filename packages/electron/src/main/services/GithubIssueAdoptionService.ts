@@ -16,6 +16,7 @@ import {
   type RunImportResult,
 } from "./tracker/TrackerImportService";
 import { getGithubApiService, getGithubIssuesStore } from "./GithubServices";
+import { githubRepoRefFromRemote } from "./sourceHost/legacyRemote";
 import {
   assertGithubIssueNumber,
   assertGithubRemote,
@@ -191,7 +192,7 @@ const defaultDependencies: GithubIssueAdoptionDependencies = {
     );
     const issue =
       cached ??
-      (await getGithubApiService().getIssue(workspacePath, remote, number));
+      (await getGithubApiService().getIssue(workspacePath, githubRepoRefFromRemote(remote), number));
     return {
       title: issue.title,
       authorLogin: issue.authorLogin,

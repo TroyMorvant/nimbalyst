@@ -14,15 +14,15 @@ import {
 } from '../../../../store/atoms/githubIssues';
 import {
   getGithubIssueService,
-  type GithubIssueEventRow,
-  type GithubIssueRow,
+  type HostedIssueEventRow,
+  type HostedIssueRow,
 } from '../../../../services/RendererGithubIssueService';
 import { formatRelative } from '../../prFormat';
 
 interface IssueActivityTabProps {
   workspaceId: string;
   remote: string;
-  issue: GithubIssueRow;
+  issue: HostedIssueRow;
   refreshToken: number;
 }
 
@@ -47,7 +47,7 @@ const EVENT_ICONS: Record<string, string> = {
  * Event payloads vary per event type; pull the one detail that makes the line
  * readable (which label, which milestone, which referencing issue or PR).
  */
-function eventDetail(entry: GithubIssueEventRow): string | null {
+function eventDetail(entry: HostedIssueEventRow): string | null {
   const raw = entry.raw as
     | {
         label?: { name?: string };

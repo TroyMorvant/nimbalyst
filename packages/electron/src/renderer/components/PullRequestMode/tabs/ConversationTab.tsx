@@ -16,7 +16,7 @@ import { useEffect, useState } from 'react';
 import { MaterialSymbol, MarkdownRenderer } from '@nimbalyst/runtime';
 import {
   getPullRequestService,
-  type PullRequestRow,
+  type ChangeRequestRow,
   type PullRequestTimelineEntry,
   type ReviewThread,
 } from '../../../services/RendererPullRequestService';
@@ -25,7 +25,7 @@ import { formatRelative } from '../prFormat';
 interface ConversationTabProps {
   workspaceId: string;
   remote: string;
-  pr: PullRequestRow;
+  pr: ChangeRequestRow;
   /** Bumps to force a reload (detail-level poll). */
   refreshToken: number;
 }

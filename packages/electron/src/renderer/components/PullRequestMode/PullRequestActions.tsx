@@ -14,7 +14,7 @@ import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import { FloatingPortal, useFloatingMenu } from '../../hooks/useFloatingMenu';
 import {
   getPullRequestService,
-  type PullRequestRow,
+  type ChangeRequestRow,
   type PullRequestPermissions,
   type MergeMethod,
 } from '../../services/RendererPullRequestService';
@@ -23,7 +23,7 @@ import { PullRequestActionError } from './PullRequestActionError';
 interface PullRequestActionsProps {
   workspaceId: string;
   remote: string;
-  pr: PullRequestRow;
+  pr: ChangeRequestRow;
   /** Bumps on the detail-level poll; re-loads permissions when it changes. */
   refreshToken: number;
   /** Called after a successful approve/merge so the parent re-fetches tabs. */

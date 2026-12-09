@@ -13,7 +13,7 @@ import { globalRegistry } from '@nimbalyst/runtime/plugins/TrackerPlugin/models'
 import { getFieldDefForRole } from '@nimbalyst/runtime/plugins/TrackerPlugin/trackerRecordAccessors';
 import {
   getGithubIssueService,
-  type GithubIssueRow,
+  type HostedIssueRow,
 } from '../../../services/RendererGithubIssueService';
 import { issueHtmlUrl } from './issueFormat';
 import {
@@ -28,7 +28,7 @@ import { useIssueTrackerReferences } from './useIssueTrackerContext';
 /** Fallback only for a workspace whose schema copy predates the status field. */
 const FALLBACK_DEFAULT_STATUS = 'needs-triage';
 
-export function issueOverlaySeed(remote: string, issue: GithubIssueRow): IssueOverlaySeed {
+export function issueOverlaySeed(remote: string, issue: HostedIssueRow): IssueOverlaySeed {
   return {
     issueUrl: issueHtmlUrl(issue, remote),
     issueNumber: issue.number,
@@ -40,7 +40,7 @@ export function issueOverlaySeed(remote: string, issue: GithubIssueRow): IssueOv
 
 export type IssueOverlayWrite = (
   action: IssueOverlayAction,
-  issue: GithubIssueRow,
+  issue: HostedIssueRow,
   updates?: Record<string, unknown>,
 ) => Promise<string | null>;
 

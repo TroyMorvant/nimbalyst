@@ -16,14 +16,14 @@ import {
 } from '../../../../store/atoms/githubIssues';
 import {
   getGithubIssueService,
-  type GithubIssueRow,
+  type HostedIssueRow,
 } from '../../../../services/RendererGithubIssueService';
 import { formatRelative } from '../../prFormat';
 
 interface IssueConversationTabProps {
   workspaceId: string;
   remote: string;
-  issue: GithubIssueRow;
+  issue: HostedIssueRow;
   /** Bumps to force a reload (detail-level poll). */
   refreshToken: number;
 }
