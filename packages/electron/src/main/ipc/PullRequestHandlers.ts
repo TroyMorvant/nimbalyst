@@ -71,7 +71,7 @@ import type {
   ChangeRequestCommitRow,
   ChangeRequestCheckRow,
 } from '../services/PullRequestsStore';
-import { errorResponse, ghErrorResponse, type IPCResponse } from './githubIpcErrors';
+import { errorResponse, sourceHostErrorResponse, type IPCResponse } from './githubIpcErrors';
 
 const logger = log.scope('PullRequestHandlers');
 
@@ -358,7 +358,7 @@ export function registerPullRequestHandlers(): void {
         return { success: true, data: rows };
       } catch (error: unknown) {
         logger.error('pr:list failed', { repo, error });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -380,7 +380,7 @@ export function registerPullRequestHandlers(): void {
         return { success: true, data: row };
       } catch (error: unknown) {
         logger.error('pr:get failed', { repo, number, error });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -402,7 +402,7 @@ export function registerPullRequestHandlers(): void {
         return { success: true, data: files };
       } catch (error: unknown) {
         logger.error('pr:files failed', { repo, number, error });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -425,7 +425,7 @@ export function registerPullRequestHandlers(): void {
         return { success: true, data: { content } };
       } catch (error: unknown) {
         logger.error('pr:file-contents failed', { repo, ref, path, error });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -447,7 +447,7 @@ export function registerPullRequestHandlers(): void {
         return { success: true, data: commits };
       } catch (error: unknown) {
         logger.error('pr:commits failed', { repo, number, error });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -469,7 +469,7 @@ export function registerPullRequestHandlers(): void {
         return { success: true, data: checks };
       } catch (error: unknown) {
         logger.error('pr:checks failed', { repo, number, error });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -492,7 +492,7 @@ export function registerPullRequestHandlers(): void {
         return { success: true, data: timeline };
       } catch (error: unknown) {
         logger.error('pr:conversation failed', { repo, number, error });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -514,7 +514,7 @@ export function registerPullRequestHandlers(): void {
         return { success: true, data };
       } catch (error: unknown) {
         logger.error('pr:review-threads failed', { repo, number, error });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -541,7 +541,7 @@ export function registerPullRequestHandlers(): void {
         return { success: true, data: { fetchedAt: Date.now() } };
       } catch (error: unknown) {
         logger.error('pr:refresh failed', { repo, number, error });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -583,7 +583,7 @@ export function registerPullRequestHandlers(): void {
         return { success: true, data };
       } catch (error: unknown) {
         logger.error('pr:permissions failed', { repo, number, error });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -611,7 +611,7 @@ export function registerPullRequestHandlers(): void {
         return { success: true, data: { ok: true } };
       } catch (error: unknown) {
         logger.error('pr:approve failed', { repo, number, error });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -636,7 +636,7 @@ export function registerPullRequestHandlers(): void {
         return { success: true, data: { ok: true } };
       } catch (error: unknown) {
         logger.error('pr:comment failed', { repo, number, error });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -676,7 +676,7 @@ export function registerPullRequestHandlers(): void {
         return { success: true, data: { merged: result.merged, sha: result.sha } };
       } catch (error: unknown) {
         logger.error('pr:merge failed', { repo, number, method, error });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -757,7 +757,7 @@ export function registerPullRequestHandlers(): void {
         return { success: true, data: linked ?? worktree };
       } catch (error: unknown) {
         logger.error('pr:open-worktree failed', { repo, number, error });
-        return errorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     },
   );

@@ -32,7 +32,7 @@ import {
   assertWorkspacePath,
 } from "../services/ghApiHelpers";
 import { safeHandle } from "../utils/ipcRegistry";
-import { ghErrorResponse, type IPCResponse } from "./githubIpcErrors";
+import { sourceHostErrorResponse, type IPCResponse } from "./githubIpcErrors";
 
 const logger = log.scope("GithubIssueHandlers");
 
@@ -80,7 +80,7 @@ export function registerGithubIssueHandlers(): void {
         return { success: true, data: rows };
       } catch (error) {
         logger.error("issue:list failed", { workspacePath, repo, error });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     }
   );
@@ -108,7 +108,7 @@ export function registerGithubIssueHandlers(): void {
           number,
           error,
         });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     }
   );
@@ -136,7 +136,7 @@ export function registerGithubIssueHandlers(): void {
           number,
           error,
         });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     }
   );
@@ -164,7 +164,7 @@ export function registerGithubIssueHandlers(): void {
           number,
           error,
         });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     }
   );
@@ -195,7 +195,7 @@ export function registerGithubIssueHandlers(): void {
           number,
           error,
         });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     }
   );
@@ -228,7 +228,7 @@ export function registerGithubIssueHandlers(): void {
           state,
           error,
         });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     }
   );
@@ -252,7 +252,7 @@ export function registerGithubIssueHandlers(): void {
         return { success: true, data: rows };
       } catch (error) {
         logger.error("issue:refresh failed", { workspacePath, repo, error });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     }
   );
@@ -269,7 +269,7 @@ export function registerGithubIssueHandlers(): void {
         return { success: true, data: { ok: true } };
       } catch (error) {
         logger.error("issue:poll-now failed", { workspacePath, error });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     }
   );
@@ -293,7 +293,7 @@ export function registerGithubIssueHandlers(): void {
         return { success: true, data: result };
       } catch (error) {
         logger.error("issue:overlay-get-or-create failed", { workspacePath, error });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     }
   );
@@ -332,7 +332,7 @@ export function registerGithubIssueHandlers(): void {
           number,
           error,
         });
-        return ghErrorResponse(error);
+        return sourceHostErrorResponse(error);
       }
     }
   );

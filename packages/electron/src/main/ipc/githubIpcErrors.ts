@@ -1,4 +1,5 @@
 import { GhApiError, getWorkflowScopeRecoveryMessage } from '../services/GhApiService';
+import { GlabApiError } from '../services/glabApiHelpers';
 
 export interface IPCResponse<T> {
   success: boolean;
@@ -11,7 +12,36 @@ export function errorResponse(error: unknown): IPCResponse<never> {
   return { success: false, error: message };
 }
 
-export function ghErrorResponse(error: unknown): IPCResponse<never> {
+function glabErrorResponse(error: GlabApiError): IPCResponse<never> {
+  const stderr = error.stderr.trim();
+  const host = error.hostname;
+  // spawnGlabApi reports a missing binary as exitCode null with the spawn
+  // error message ("spawn glab ENOENT") as stderr.
+  if (error.exitCode === null && (!stderr || /ENOENT/.test(stderr))) {
+    return {
+      success: false,
+      error: 'glab is not installed. Install it from https://gitlab.com/gitlab-org/cli#installation.',
+    };
+  }
+  if (error.status === 401) {
+    return {
+      success: false,
+      error: `glab is not logged in to ${host}. Run \`glab auth login --hostname ${host}\`.`,
+    };
+  }
+  if (error.status === 403 || error.status === 404) {
+    return {
+      success: false,
+      error:
+        `Project not found, or your glab login for ${host} cannot access it. ` +
+        `Check \`glab auth status --hostname ${host}\`.`,
+    };
+  }
+  return { success: false, error: `${error.message}: ${stderr || `exit ${error.exitCode}`}` };
+}
+
+export function sourceHostErrorResponse(error: unknown): IPCResponse<never> {
+  if (error instanceof GlabApiError) return glabErrorResponse(error);
   if (!(error instanceof GhApiError)) return errorResponse(error);
 
   const stderr = error.stderr.trim();
@@ -32,3 +62,6 @@ export function ghErrorResponse(error: unknown): IPCResponse<never> {
     error: `${error.message}: ${stderr || `exit ${error.exitCode}`}`,
   };
 }
+
+/** Kept for existing imports; use `sourceHostErrorResponse`. */
+export const ghErrorResponse = sourceHostErrorResponse;

@@ -78,6 +78,7 @@ import { registerPullRequestHandlers } from '../PullRequestHandlers';
 import { ghCliDetector } from '../../services/GhCliDetector';
 import { glabCliDetector } from '../../services/GlabCliDetector';
 import { getProviderRegistry } from '../../services/GithubServices';
+import { GlabApiError } from '../../services/glabApiHelpers';
 
 /** A child that writes `stdout`, then exits with `code` and closes on the next tick. */
 function fakeChild(code: number, stdout = '') {
@@ -292,5 +293,43 @@ describe('PullRequestHandlers source-host routing', () => {
       expect.objectContaining({ prNumber: 4, prRemote: 'group/sub/app' }),
     );
     expect(mocks.getByNumber).toHaveBeenCalledWith('/workspace', 'gitlab:gitlab.com:group/sub/app', 4);
+  });
+
+  it('registers a GitLab provider without throwing', () => {
+    mocks.getDatabase.mockReturnValue({} as never);
+    expect(getProviderRegistry().getProvider('gitlab').id).toBe('gitlab');
+  });
+
+  it('pr:list for a gitlab repo spawns glab and maps a missing binary to the install message', async () => {
+    mocks.getDatabase.mockReturnValue({} as never);
+    mocks.spawn.mockImplementation(() => {
+      const child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter };
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      setImmediate(() => child.emit('error', new Error('spawn glab ENOENT')));
+      return child;
+    });
+    const repo = { provider: 'gitlab', host: 'gl.corp', path: 'team/app' };
+    const res = await invoke('pr:list', 'ws1', repo);
+    expect(mocks.spawn).toHaveBeenCalledWith(
+      expect.stringMatching(/glab$/),
+      expect.arrayContaining(['api', '--hostname', 'gl.corp']),
+      expect.any(Object),
+    );
+    expect(res).toEqual({
+      success: false,
+      error: 'glab is not installed. Install it from https://gitlab.com/gitlab-org/cli#installation.',
+    });
+  });
+
+  it('pr:open-worktree maps a glab failure through the source-host mapper', async () => {
+    const repo = { provider: 'gitlab', host: 'gl.corp', path: 'team/app' };
+    mocks.getDatabase.mockReturnValue({} as never);
+    mocks.worktreeStore.findByPullRequest.mockRejectedValue(
+      new GlabApiError('glab api failed', { stderr: '(HTTP 401)', exitCode: 1, hostname: 'gl.corp' }),
+    );
+    vi.spyOn(getProviderRegistry(), 'getProvider').mockReturnValue({ fetchChangeRefspec: () => 'r' } as never);
+    const res = await invoke('pr:open-worktree', '/workspace', repo, 4);
+    expect(res.error).toBe('glab is not logged in to gl.corp. Run `glab auth login --hostname gl.corp`.');
   });
 });

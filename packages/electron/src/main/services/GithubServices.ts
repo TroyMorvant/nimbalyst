@@ -5,6 +5,7 @@ import { getEffectiveGhAccount, getSourceHostOverride } from '../utils/store';
 import { GhApiService } from './GhApiService';
 import { ghCliDetector } from './GhCliDetector';
 import { glabCliDetector } from './GlabCliDetector';
+import { GlabApiService } from './GlabApiService';
 import { GitStatusService } from './GitStatusService';
 import { ProviderRegistry } from './sourceHost/ProviderRegistry';
 import { resolveSshHostAlias } from './sourceHost/sshHostAlias';
@@ -19,6 +20,7 @@ import { createPullRequestsStore, type PullRequestsStore } from './PullRequestsS
 let pullRequestsStore: PullRequestsStore | null = null;
 let githubIssuesStore: GithubIssuesStore | null = null;
 let apiService: GhApiService | null = null;
+let glabService: GlabApiService | null = null;
 let providerRegistry: ProviderRegistry | null = null;
 
 function database() {
@@ -48,6 +50,13 @@ export function getGithubApiService(): GhApiService {
   return apiService;
 }
 
+export function getGitlabApiService(): GlabApiService {
+  if (!glabService) {
+    glabService = new GlabApiService(getGithubPullRequestsStore(), getGithubIssuesStore());
+  }
+  return glabService;
+}
+
 export function getProviderRegistry(): ProviderRegistry {
   if (!providerRegistry) {
     const gitStatusService = new GitStatusService();
@@ -58,7 +67,10 @@ export function getProviderRegistry(): ProviderRegistry {
       resolveSshHost: resolveSshHostAlias,
       // Built on first use: GhApiService needs the database, which may not
       // be initialized when the registry is first asked to resolve.
-      providers: { github: () => getGithubApiService() },
+      providers: {
+        github: () => getGithubApiService(),
+        gitlab: () => getGitlabApiService(),
+      },
     });
   }
   return providerRegistry;
