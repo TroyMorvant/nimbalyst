@@ -18,10 +18,11 @@ import {
   type HostedIssueRow,
 } from '../../../../services/RendererGithubIssueService';
 import { formatRelative } from '../../prFormat';
+import type { RepoRef } from '../../../../../shared/sourceHost';
 
 interface IssueActivityTabProps {
   workspaceId: string;
-  remote: string;
+  repo: RepoRef;
   issue: HostedIssueRow;
   refreshToken: number;
 }
@@ -70,7 +71,7 @@ function eventDetail(entry: HostedIssueEventRow): string | null {
 
 export function IssueActivityTab({
   workspaceId,
-  remote,
+  repo,
   issue,
   refreshToken,
 }: IssueActivityTabProps): JSX.Element {
@@ -86,7 +87,7 @@ export function IssueActivityTab({
     setLoading(true);
     setError(null);
     getGithubIssueService()
-      .timeline(workspaceId, remote, issue.number)
+      .timeline(workspaceId, repo, issue.number)
       .then((rows) => {
         if (!cancelled) setTimeline(rows);
       })
@@ -102,7 +103,7 @@ export function IssueActivityTab({
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, remote, issue.number, refreshToken, setTimeline, setLoading, setError]);
+  }, [workspaceId, repo, issue.number, refreshToken, setTimeline, setLoading, setError]);
 
   // The atom is global and still holds the previous selection's events while
   // this one loads; each event names the issue it was fetched for.

@@ -1,0 +1,181 @@
+// @vitest-environment node
+import { EventEmitter } from 'node:events';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  handlers: new Map<string, (...args: any[]) => any>(),
+  spawn: vi.fn(),
+  detectSourceRemote: vi.fn(),
+  getSourceHostOverride: vi.fn(),
+  setSourceHostOverride: vi.fn(),
+  getDatabase: vi.fn(() => {
+    throw new Error('Database not initialized');
+  }),
+}));
+
+vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }));
+vi.mock('electron-log/main', () => ({
+  default: { scope: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) },
+}));
+vi.mock('../../utils/logger', () => ({
+  logger: new Proxy({}, { get: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) }),
+}));
+vi.mock('child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('child_process')>()),
+  spawn: mocks.spawn,
+}));
+vi.mock('../../utils/ipcRegistry', () => ({
+  safeHandle: (name: string, fn: any) => mocks.handlers.set(name, fn),
+  safeOn: (name: string, fn: any) => mocks.handlers.set(name, fn),
+}));
+vi.mock('../../services/GitStatusService', () => ({
+  GitStatusService: class {
+    detectSourceRemote = mocks.detectSourceRemote;
+  },
+}));
+vi.mock('../../database/initialize', () => ({ getDatabase: mocks.getDatabase }));
+vi.mock('../../utils/store', () => ({
+  getEffectiveGhAccount: vi.fn(),
+  getPrReviewDefaultGhAccount: vi.fn(),
+  setPrReviewDefaultGhAccount: vi.fn(),
+  getPrReviewGhAccountOverride: vi.fn(),
+  savePrReviewGhAccountOverride: vi.fn(),
+  getSourceHostOverride: mocks.getSourceHostOverride,
+  setSourceHostOverride: mocks.setSourceHostOverride,
+}));
+vi.mock('../../services/gitClient', () => ({ createGit: vi.fn() }));
+vi.mock('../../services/GitWorktreeService', () => ({ GitWorktreeService: class {} }));
+vi.mock('../../services/WorktreeStore', () => ({ createWorktreeStore: vi.fn() }));
+vi.mock('../../services/GitOperationLock', () => ({ gitOperationLock: {} }));
+vi.mock('../../file/GitRefWatcher', () => ({ gitRefWatcher: {} }));
+vi.mock('../../services/PrTrackerLifecycle', () => ({ applyPrMergeToTrackers: vi.fn() }));
+vi.mock('../../services/GithubPrOverlayService', () => ({ getGithubPrOverlayService: vi.fn() }));
+vi.mock('../../services/prReviewSessionRecovery', () => ({ findPrReviewSessionIds: vi.fn() }));
+
+import { registerPullRequestHandlers } from '../PullRequestHandlers';
+import { ghCliDetector } from '../../services/GhCliDetector';
+import { getProviderRegistry } from '../../services/GithubServices';
+
+/** A gh child that exits with `code` on the next tick. */
+function fakeChild(code: number) {
+  const child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter };
+  child.stdout = Object.assign(new EventEmitter(), { resume: vi.fn() });
+  child.stderr = Object.assign(new EventEmitter(), { resume: vi.fn() });
+  setImmediate(() => child.emit('exit', code));
+  return child;
+}
+
+function invoke(channel: string, ...args: unknown[]) {
+  const handler = mocks.handlers.get(channel);
+  if (!handler) throw new Error(`No handler registered for ${channel}`);
+  return handler({}, ...args);
+}
+
+describe('PullRequestHandlers source-host routing', () => {
+  beforeAll(() => {
+    registerPullRequestHandlers();
+  });
+
+  beforeEach(() => {
+    mocks.spawn.mockReset().mockImplementation(() => fakeChild(0));
+    mocks.detectSourceRemote.mockReset().mockResolvedValue({ host: 'git.corp', path: 'team/app' });
+    mocks.getSourceHostOverride.mockReset().mockReturnValue(undefined);
+    mocks.setSourceHostOverride.mockReset();
+    mocks.getDatabase.mockClear();
+    getProviderRegistry().clearProbeCache();
+    vi.restoreAllMocks();
+  });
+
+  it('pr:detect-remote returns unresolved for an unknown host without spawning anything or touching the database', async () => {
+    const res = await invoke('pr:detect-remote', '/ws');
+    expect(res).toEqual({ success: true, data: { status: 'unresolved', host: 'git.corp', path: 'team/app' } });
+    expect(mocks.spawn).toHaveBeenCalledTimes(0);
+    expect(mocks.getDatabase).not.toHaveBeenCalled();
+  });
+
+  it('pr:detect-remote resolves github.com without spawning', async () => {
+    mocks.detectSourceRemote.mockResolvedValue({ host: 'github.com', path: 'o/r' });
+    const res = await invoke('pr:detect-remote', '/ws');
+    expect(res.data).toEqual({ status: 'resolved', repo: { provider: 'github', host: 'github.com', path: 'o/r' } });
+    expect(mocks.spawn).toHaveBeenCalledTimes(0);
+  });
+
+  it('source-host:resolve with probe: true probes the host and resolves it', async () => {
+    const res = await invoke('source-host:resolve', '/ws', { probe: true });
+    expect(res).toEqual({
+      success: true,
+      data: { status: 'resolved', repo: { provider: 'github', host: 'git.corp', path: 'team/app' } },
+    });
+    expect(mocks.spawn).toHaveBeenCalledWith(
+      expect.any(String),
+      ['auth', 'status', '--hostname', 'git.corp'],
+      expect.any(Object),
+    );
+  });
+
+  it('source-host:resolve with probe: false does not spawn', async () => {
+    const res = await invoke('source-host:resolve', '/ws', { probe: false });
+    expect(res.data).toEqual({ status: 'unresolved', host: 'git.corp', path: 'team/app' });
+    expect(mocks.spawn).toHaveBeenCalledTimes(0);
+  });
+
+  it('source-host:set-override validates and writes, and get-override reads it back', async () => {
+    expect(await invoke('source-host:set-override', '/ws', { provider: 'gitlab', apiHost: 'gl.corp' })).toEqual({
+      success: true,
+      data: { ok: true },
+    });
+    expect(mocks.setSourceHostOverride).toHaveBeenCalledWith('/ws', { provider: 'gitlab', apiHost: 'gl.corp' });
+
+    const rejected = await invoke('source-host:set-override', '/ws', { provider: 'github', apiHost: '-x' });
+    expect(rejected.success).toBe(false);
+    expect(mocks.setSourceHostOverride).toHaveBeenCalledTimes(1);
+
+    mocks.getSourceHostOverride.mockReturnValue({ provider: 'none' });
+    expect(await invoke('source-host:get-override', '/ws')).toEqual({ success: true, data: { provider: 'none' } });
+  });
+
+  it('rejects a repo whose host starts with - before any provider or process is reached', async () => {
+    const res = await invoke('pr:list', '/ws', { provider: 'github', host: '-oProxyCommand=x', path: 'o/r' });
+    expect(res.success).toBe(false);
+    expect(res.error).toMatch(/Invalid source-host repo/);
+    expect(mocks.spawn).not.toHaveBeenCalled();
+    expect(mocks.getDatabase).not.toHaveBeenCalled();
+  });
+
+  it('rejects the old remote-string payload', async () => {
+    const res = await invoke('pr:get', '/ws', 'owner/repo', 1);
+    expect(res.success).toBe(false);
+    expect(res.error).toMatch(/Invalid source-host repo/);
+  });
+
+  it('pr:cli-status for gitlab reports not installed without spawning', async () => {
+    const res = await invoke('pr:cli-status', 'gitlab', 'gitlab.com');
+    expect(res).toEqual({ success: true, data: { installed: false, authed: false } });
+    expect(mocks.spawn).not.toHaveBeenCalled();
+  });
+
+  it('pr:cli-status for a GitHub Enterprise host reports auth for that host', async () => {
+    vi.spyOn(ghCliDetector, 'getStatus').mockResolvedValue({
+      installed: true,
+      version: '2.60.0',
+      authed: true,
+      host: 'github.com',
+      user: 'octocat',
+    });
+    const authedForHost = vi.spyOn(ghCliDetector, 'isAuthedForHost').mockResolvedValue(false);
+    const res = await invoke('pr:cli-status', 'github', 'ghe.corp');
+    expect(authedForHost).toHaveBeenCalledWith('ghe.corp');
+    expect(res).toEqual({
+      success: true,
+      data: { installed: true, version: '2.60.0', authed: false, host: 'ghe.corp' },
+    });
+  });
+
+  it('pr:gh-status delegates to the github.com cli status', async () => {
+    const status = { installed: true, authed: true, host: 'github.com', user: 'octocat' };
+    vi.spyOn(ghCliDetector, 'getStatus').mockResolvedValue(status);
+    const authedForHost = vi.spyOn(ghCliDetector, 'isAuthedForHost');
+    expect(await invoke('pr:gh-status')).toEqual({ success: true, data: status });
+    expect(authedForHost).not.toHaveBeenCalled();
+  });
+});

@@ -7,6 +7,7 @@
  */
 
 import type { GhCliStatus as MainGhCliStatus } from '../../main/services/GhCliDetector';
+import type { ProviderId } from '../../shared/sourceHost';
 
 // Re-export the type as a module-scoped alias so consumers can
 // `import type { GhCliStatus } from '.../RendererGhCliService'`.
@@ -21,6 +22,19 @@ export class RendererGhCliService {
     const response = await window.electronAPI.ghCliStatus();
     if (!response.success || !response.data) {
       throw new Error(response.error || 'Failed to get gh CLI status');
+    }
+    return response.data;
+  }
+
+  /** CLI install/auth status for a provider on a host (`pr:cli-status`). */
+  async getStatusFor(provider: ProviderId, host: string): Promise<GhCliStatus> {
+    if (!window.electronAPI) {
+      throw new Error('electronAPI not available');
+    }
+
+    const response = await window.electronAPI.prCliStatus(provider, host);
+    if (!response.success || !response.data) {
+      throw new Error(response.error || 'Failed to get CLI status');
     }
     return response.data;
   }

@@ -8,9 +8,11 @@ import type { ChangeRequestRow } from '../../../services/RendererPullRequestServ
 import {
   initPrModeLayout,
   prListAtom,
-  prRemoteAtom,
+  sourceHostAtom,
   setPrModeLayoutAtom,
 } from '../../../store/atoms/pullRequests';
+import { activeWorkspacePathAtom } from '../../../store/atoms/openProjects';
+import type { RepoRef } from '../../../../shared/sourceHost';
 import { windowModeAtom } from '../../../store/atoms/windowMode';
 import { PullRequestMode } from '../PullRequestMode';
 
@@ -24,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   pollNow: vi.fn(),
   getOrCreateOverlay: vi.fn(),
   findReviewSessions: vi.fn(),
+  resolveSourceHost: vi.fn(),
   emptyTrackerContext: { items: [], primary: null, sessions: [] as Array<{ id: string }> },
   trackerContextByPr: new Map<
     number,
@@ -48,6 +51,7 @@ vi.mock('../../../services/RendererPullRequestService', () => ({
     pollNow: mocks.pollNow,
     getOrCreateOverlay: mocks.getOrCreateOverlay,
     findReviewSessions: mocks.findReviewSessions,
+    resolveSourceHost: mocks.resolveSourceHost,
   }),
 }));
 
@@ -150,6 +154,8 @@ const pr: ChangeRequestRow = {
   fetchedAt: 3,
 };
 
+const REPO: RepoRef = { provider: 'github', host: 'github.com', path: 'nimbalyst/nimbalyst' };
+
 const otherPr: ChangeRequestRow = { ...pr, id: 'pr-1409', number: 1409, title: 'Another PR' };
 
 describe('PullRequestMode review session action', () => {
@@ -187,10 +193,9 @@ describe('PullRequestMode review session action', () => {
     });
 
     await initPrModeLayout('/workspace');
-    store.set(prRemoteAtom, {
+    store.set(sourceHostAtom, {
       workspacePath: '/workspace',
-      remote: 'nimbalyst/nimbalyst',
-      host: 'github.com',
+      resolution: { status: 'resolved', repo: REPO },
     });
     store.set(prListAtom, [pr]);
     store.set(windowModeAtom, 'pr-review');
@@ -198,7 +203,7 @@ describe('PullRequestMode review session action', () => {
 
   afterEach(() => {
     cleanup();
-    store.set(prRemoteAtom, null);
+    store.set(sourceHostAtom, null);
     store.set(prListAtom, []);
   });
 
@@ -260,7 +265,7 @@ describe('PullRequestMode review session action', () => {
       });
     });
     expect(mocks.findReviewSessions).toHaveBeenCalledOnce();
-    expect(mocks.findReviewSessions).toHaveBeenCalledWith('/workspace', 'nimbalyst/nimbalyst', 1408);
+    expect(mocks.findReviewSessions).toHaveBeenCalledWith('/workspace', REPO, 1408);
     expect(mocks.createSession).not.toHaveBeenCalled();
   });
 
@@ -315,10 +320,9 @@ describe('PullRequestMode session follows PR selection', () => {
     });
 
     await initPrModeLayout('/workspace');
-    store.set(prRemoteAtom, {
+    store.set(sourceHostAtom, {
       workspacePath: '/workspace',
-      remote: 'nimbalyst/nimbalyst',
-      host: 'github.com',
+      resolution: { status: 'resolved', repo: REPO },
     });
     store.set(prListAtom, [pr, otherPr]);
     store.set(windowModeAtom, 'pr-review');
@@ -326,7 +330,7 @@ describe('PullRequestMode session follows PR selection', () => {
 
   afterEach(() => {
     cleanup();
-    store.set(prRemoteAtom, null);
+    store.set(sourceHostAtom, null);
     store.set(prListAtom, []);
   });
 
@@ -383,5 +387,82 @@ describe('PullRequestMode session follows PR selection', () => {
     await waitFor(() => {
       expect(mocks.loadSession).toHaveBeenCalledWith('session-1409');
     });
+  });
+});
+
+describe('PullRequestMode source-host probe on activation', () => {
+  const invoke = vi.fn();
+  const prCliStatus = vi.fn();
+  const GHE: RepoRef = { provider: 'github', host: 'git.corp', path: 'team/app' };
+
+  beforeEach(async () => {
+    mocks.startPolling.mockReset().mockResolvedValue(undefined);
+    mocks.stopPolling.mockReset().mockResolvedValue(undefined);
+    mocks.setFocus.mockReset();
+    mocks.pollNow.mockReset().mockResolvedValue(undefined);
+    mocks.findReviewSessions.mockReset().mockResolvedValue([]);
+    mocks.resolveSourceHost.mockReset().mockResolvedValue({ status: 'resolved', repo: GHE });
+    prCliStatus.mockReset().mockResolvedValue({ success: true, data: { installed: true, authed: true } });
+    invoke.mockReset().mockImplementation(async (channel: string) =>
+      channel === 'workspace:get-state' ? { prModeLayout: {} } : { success: true },
+    );
+    Object.defineProperty(window, 'electronAPI', {
+      configurable: true,
+      value: { invoke, prCliStatus },
+    });
+    await initPrModeLayout('/workspace');
+    store.set(activeWorkspacePathAtom, '/workspace');
+    store.set(sourceHostAtom, {
+      workspacePath: '/workspace',
+      resolution: { status: 'unresolved', host: 'git.corp', path: 'team/app' },
+    });
+    store.set(prListAtom, []);
+  });
+
+  afterEach(() => {
+    cleanup();
+    store.set(sourceHostAtom, null);
+  });
+
+  function renderMode(isActive: boolean) {
+    return render(
+      <JotaiProvider store={store}>
+        <PullRequestMode workspacePath="/workspace" workspaceName="workspace" isActive={isActive} />
+      </JotaiProvider>,
+    );
+  }
+
+  it('does not probe, poll, or ask for CLI status while the panel is inactive', async () => {
+    renderMode(false);
+    await act(async () => {});
+    expect(mocks.resolveSourceHost).not.toHaveBeenCalled();
+    expect(mocks.startPolling).not.toHaveBeenCalled();
+    expect(prCliStatus).not.toHaveBeenCalled();
+  });
+
+  it('probes once on activation, then polls and loads CLI status for the resolved repo', async () => {
+    const view = renderMode(true);
+    await waitFor(() => expect(mocks.startPolling).toHaveBeenCalledWith('/workspace', '/workspace', GHE));
+    expect(mocks.resolveSourceHost).toHaveBeenCalledTimes(1);
+    expect(mocks.resolveSourceHost).toHaveBeenCalledWith('/workspace', { probe: true });
+    await waitFor(() => expect(prCliStatus).toHaveBeenCalledWith('github', 'git.corp'));
+
+    view.rerender(
+      <JotaiProvider store={store}>
+        <PullRequestMode workspacePath="/workspace" workspaceName="workspace" isActive />
+      </JotaiProvider>,
+    );
+    await act(async () => {});
+    expect(mocks.resolveSourceHost).toHaveBeenCalledTimes(1);
+  });
+
+  it('probes only once when the probe leaves the host unresolved', async () => {
+    mocks.resolveSourceHost.mockResolvedValue({ status: 'unresolved', host: 'git.corp', path: 'team/app' });
+    renderMode(true);
+    await waitFor(() => expect(mocks.resolveSourceHost).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(mocks.resolveSourceHost).toHaveBeenCalledTimes(1);
+    expect(mocks.startPolling).not.toHaveBeenCalled();
+    expect(prCliStatus).not.toHaveBeenCalled();
   });
 });

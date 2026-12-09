@@ -38,10 +38,11 @@ import { navigateToTrackerItem } from '../../trackerNavigation';
 import { collectImportedIssueCopies, findIssueDivergentCopies } from '../issueFilters';
 import { IssueLocalSection } from './IssueLocalSection';
 import { IssueReconcileSection } from './IssueReconcileSection';
+import type { RepoRef } from '../../../../../shared/sourceHost';
 
 interface IssueAdoptionPanelProps {
   workspaceId: string;
-  remote: string;
+  repo: RepoRef;
   issue: HostedIssueRow;
   /** The `github-issue` overlay, or null while the issue has no local state. */
   overlay: TrackerRecord | null;
@@ -93,12 +94,12 @@ function useAdoptableTypes(workspaceId: string): string[] {
 
 function AdoptAction({
   workspaceId,
-  remote,
+  repo,
   issue,
   onAdopted,
 }: {
   workspaceId: string;
-  remote: string;
+  repo: RepoRef;
   issue: HostedIssueRow;
   onAdopted: (adoptedItemId: string) => void;
 }): JSX.Element {
@@ -117,7 +118,7 @@ function AdoptAction({
     setError(null);
     confirm.setIsOpen(false);
     try {
-      const result = await getGithubIssueService().adopt(workspaceId, remote, issue.number, {
+      const result = await getGithubIssueService().adopt(workspaceId, repo, issue.number, {
         primaryType: selectedType,
       });
       onAdopted(result.adoptedItemId);
@@ -232,10 +233,11 @@ function AdoptAction({
 
 export function IssueAdoptionPanel({
   workspaceId,
-  remote,
+  repo,
   issue,
   overlay,
 }: IssueAdoptionPanelProps): JSX.Element {
+  const remote = repo.path;
   const itemsById = useAtomValue(trackerItemsMapAtom);
   // The adoption result is held only until the tracker store catches up with
   // the write the main process already made.
@@ -298,7 +300,7 @@ export function IssueAdoptionPanel({
         ) : (
           <AdoptAction
             workspaceId={workspaceId}
-            remote={remote}
+            repo={repo}
             issue={issue}
             onAdopted={setJustAdoptedId}
           />

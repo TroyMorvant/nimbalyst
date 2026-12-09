@@ -21,10 +21,11 @@ import {
   type ReviewThread,
 } from '../../../services/RendererPullRequestService';
 import { formatRelative } from '../prFormat';
+import type { RepoRef } from '../../../../shared/sourceHost';
 
 interface ConversationTabProps {
   workspaceId: string;
-  remote: string;
+  repo: RepoRef;
   pr: ChangeRequestRow;
   /** Bumps to force a reload (detail-level poll). */
   refreshToken: number;
@@ -32,7 +33,7 @@ interface ConversationTabProps {
 
 export function ConversationTab({
   workspaceId,
-  remote,
+  repo,
   pr,
   refreshToken,
 }: ConversationTabProps): JSX.Element {
@@ -50,7 +51,7 @@ export function ConversationTab({
     setLoading(true);
     setError(null);
     getPullRequestService()
-      .conversation(workspaceId, remote, pr.number)
+      .conversation(workspaceId, repo, pr.number)
       .then((entries) => {
         if (!cancelled) setTimeline(entries);
       })
@@ -63,14 +64,14 @@ export function ConversationTab({
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, remote, pr.number, refreshToken]);
+  }, [workspaceId, repo, pr.number, refreshToken]);
 
   // Review threads load independently — a GraphQL failure shouldn't blank the
   // rest of the tab.
   useEffect(() => {
     let cancelled = false;
     getPullRequestService()
-      .reviewThreads(workspaceId, remote, pr.number)
+      .reviewThreads(workspaceId, repo, pr.number)
       .then((res) => {
         if (cancelled) return;
         setThreads(res.threads);
@@ -85,7 +86,7 @@ export function ConversationTab({
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, remote, pr.number, refreshToken]);
+  }, [workspaceId, repo, pr.number, refreshToken]);
 
   const unresolvedCount = threads.filter((t) => !t.isResolved).length;
 
@@ -96,10 +97,10 @@ export function ConversationTab({
     setSubmitting(true);
     setSubmitError(null);
     try {
-      await getPullRequestService().comment(workspaceId, remote, pr.number, body);
+      await getPullRequestService().comment(workspaceId, repo, pr.number, body);
       const refreshed = await getPullRequestService().refreshConversation(
         workspaceId,
-        remote,
+        repo,
         pr.number,
       );
       setTimeline(refreshed);

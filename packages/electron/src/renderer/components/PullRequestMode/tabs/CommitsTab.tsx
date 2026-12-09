@@ -11,15 +11,16 @@ import {
   type ChangeRequestCommitRow,
 } from '../../../services/RendererPullRequestService';
 import { formatRelative } from '../prFormat';
+import type { RepoRef } from '../../../../shared/sourceHost';
 
 interface CommitsTabProps {
   workspaceId: string;
-  remote: string;
+  repo: RepoRef;
   pr: ChangeRequestRow;
   refreshToken: number;
 }
 
-export function CommitsTab({ workspaceId, remote, pr, refreshToken }: CommitsTabProps): JSX.Element {
+export function CommitsTab({ workspaceId, repo, pr, refreshToken }: CommitsTabProps): JSX.Element {
   const [commits, setCommits] = useState<ChangeRequestCommitRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +31,7 @@ export function CommitsTab({ workspaceId, remote, pr, refreshToken }: CommitsTab
     setLoading(true);
     setError(null);
     getPullRequestService()
-      .commits(workspaceId, remote, pr.number)
+      .commits(workspaceId, repo, pr.number)
       .then((rows) => {
         if (!cancelled) setCommits(rows);
       })
@@ -43,7 +44,7 @@ export function CommitsTab({ workspaceId, remote, pr, refreshToken }: CommitsTab
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, remote, pr.number, refreshToken]);
+  }, [workspaceId, repo, pr.number, refreshToken]);
 
   const handleCopy = (sha: string) => {
     navigator.clipboard.writeText(sha).then(

@@ -56,7 +56,7 @@ describe('PullRequestDetail review session action', () => {
     render(
       <PullRequestDetail
         workspaceId="/workspace"
-        remote="nimbalyst/nimbalyst"
+        repo={{ provider: 'github', host: 'github.com', path: 'nimbalyst/nimbalyst' }}
         pr={pr}
         onClose={() => undefined}
         onStartReviewSession={onStartReviewSession}

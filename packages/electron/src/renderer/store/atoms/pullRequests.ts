@@ -11,28 +11,53 @@ import type {
   ChangeRequestRow,
 } from '../../services/RendererPullRequestService';
 import type { GhCliStatus } from '../../services/RendererGhCliService';
+import type { RepoRef, SourceHostResolution } from '../../../shared/sourceHost';
 
 /**
- * Latest `gh` CLI install/auth status, fed by `pr:gh-status-changed` and the
- * initial probe. `null` means "not yet known".
+ * Latest CLI install/auth status for the active workspace's resolved repo,
+ * fetched when the panel becomes active and updated by `pr:gh-status-changed`.
+ * `null` means "not yet known".
  */
 export const ghCliStatusAtom = atom<GhCliStatus | null>(null);
 
 /**
- * The GitHub remote for the active workspace, or null if the workspace has no
- * GitHub origin (in which case the PR review gutter button stays hidden).
+ * The source host (GitHub, GitLab, or an unknown host) of the active
+ * workspace's remote, published by pullRequestListeners. `null` means not yet
+ * known or no workspace.
  *
- * Carries `workspacePath` so consumers can verify the remote belongs to the
+ * Carries `workspacePath` so consumers can verify it belongs to the
  * currently-active workspace before acting on it (multi-project rail switches
  * the active workspace without unmounting).
+ *
+ * `unresolved` means the remote's host is not a known provider and no CLI has
+ * been asked about it yet (or none is logged in there); the panel probes when
+ * it opens. `none` means no remote, or an explicit per-project override.
  */
-export interface PrRemoteInfo {
+export interface SourceHostInfo {
   workspacePath: string;
-  remote: string;
-  host: string;
+  resolution: SourceHostResolution;
 }
 
-export const prRemoteAtom = atom<PrRemoteInfo | null>(null);
+export const sourceHostAtom = atom<SourceHostInfo | null>(null);
+
+/** The resolved repo for `workspacePath`, or null when unresolved, none, or stale. */
+export function resolvedRepo(info: SourceHostInfo | null, workspacePath: string): RepoRef | null {
+  if (!info || info.workspacePath !== workspacePath) return null;
+  return info.resolution.status === 'resolved' ? info.resolution.repo : null;
+}
+
+/**
+ * The remote's project path for `workspacePath` whether or not its provider is
+ * resolved, or null when there is no remote or the info is stale. Cache rows
+ * and tracker references are keyed by this path.
+ */
+export function sourceHostPath(info: SourceHostInfo | null, workspacePath: string): string | null {
+  if (!info || info.workspacePath !== workspacePath) return null;
+  const { resolution } = info;
+  if (resolution.status === 'resolved') return resolution.repo.path;
+  if (resolution.status === 'unresolved') return resolution.path;
+  return null;
+}
 
 /**
  * Cached PR list for the active workspace. Replaced wholesale by the mode

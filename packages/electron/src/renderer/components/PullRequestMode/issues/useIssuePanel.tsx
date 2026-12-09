@@ -42,10 +42,12 @@ import { resolveStartedStatus } from '../prOverlay';
 
 const INVESTIGATE_STATUS_NAMES = ['investigating', 'in-progress'];
 import { useIssueTrackerContext, useIssueTrackerReferences } from './useIssueTrackerContext';
+import type { RepoRef } from '../../../../shared/sourceHost';
 
 interface IssuePanelOptions {
   workspacePath: string;
-  remote: string | null;
+  /** The workspace's resolved repo, or null when it has none or is unresolved. */
+  repo: RepoRef | null;
   /** Whether the GitHub panel itself is the active content mode. */
   isActive: boolean;
   /** Whether the issues list is the one currently showing in the panel. */
@@ -58,11 +60,13 @@ const NO_LINKED_PRS: number[] = [];
 
 export function useIssuePanel({
   workspacePath,
-  remote,
+  repo,
   isActive,
   isVisible,
   chatRef,
 }: IssuePanelOptions): GithubPanelSlots {
+  // Cache rows and tracker references are keyed by the repo's project path.
+  const remote = repo?.path ?? null;
   const layout = useAtomValue(prModeLayoutAtom);
   const issues = useAtomValue(githubIssueListAtom);
   const prList = useAtomValue(prListAtom);
@@ -212,7 +216,7 @@ export function useIssuePanel({
     list: (
       <GithubIssueListView
         workspaceId={workspacePath}
-        remote={remote}
+        repo={repo}
         isActive={isActive && isVisible}
         activeFilters={activeFilters}
         activeLocalStatusFilters={localStatusFilters}
@@ -222,10 +226,10 @@ export function useIssuePanel({
         linkedPrsByIssue={linkedPrsByIssue}
       />
     ),
-    detail: selectedIssue && remote ? (
+    detail: selectedIssue && repo ? (
       <GithubIssueDetail
         workspaceId={workspacePath}
-        remote={remote}
+        repo={repo}
         issue={selectedIssue}
         activeTab={activeTab}
         onTabChange={setActiveTab}

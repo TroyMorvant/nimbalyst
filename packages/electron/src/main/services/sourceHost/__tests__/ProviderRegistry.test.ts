@@ -122,9 +122,25 @@ describe('ProviderRegistry.getProvider', () => {
       detectRemote: async () => null,
       getOverride: () => undefined,
       probes: {},
-      providers: { github },
+      providers: { github: () => github },
     });
     expect(registry.getProvider('github')).toBe(github);
     expect(() => registry.getProvider('gitlab')).toThrow('No source-host provider registered for gitlab');
+  });
+
+  it('builds a provider only on the first getProvider call, never during construction or resolve', async () => {
+    const github = { id: 'github' } as SourceHostProvider;
+    const factory = vi.fn(() => github);
+    const registry = new ProviderRegistry({
+      detectRemote: async () => ({ host: 'github.com', path: 'o/r' }),
+      getOverride: () => undefined,
+      probes: {},
+      providers: { github: factory },
+    });
+    await registry.resolve('/ws', { probe: true });
+    expect(factory).not.toHaveBeenCalled();
+    expect(registry.getProvider('github')).toBe(github);
+    expect(registry.getProvider('github')).toBe(github);
+    expect(factory).toHaveBeenCalledTimes(1);
   });
 });

@@ -19,10 +19,11 @@ import {
   type MergeMethod,
 } from '../../services/RendererPullRequestService';
 import { PullRequestActionError } from './PullRequestActionError';
+import type { RepoRef } from '../../../shared/sourceHost';
 
 interface PullRequestActionsProps {
   workspaceId: string;
-  remote: string;
+  repo: RepoRef;
   pr: ChangeRequestRow;
   /** Bumps on the detail-level poll; re-loads permissions when it changes. */
   refreshToken: number;
@@ -39,7 +40,7 @@ const METHOD_LABEL: Record<MergeMethod, string> = {
 
 export function PullRequestActions({
   workspaceId,
-  remote,
+  repo,
   pr,
   refreshToken,
   onActed,
@@ -59,7 +60,7 @@ export function PullRequestActions({
   useEffect(() => {
     let cancelled = false;
     getPullRequestService()
-      .permissions(workspaceId, remote, pr.number)
+      .permissions(workspaceId, repo, pr.number)
       .then((p) => {
         if (!cancelled) setPerms(p);
       })
@@ -71,7 +72,7 @@ export function PullRequestActions({
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, remote, pr.number, refreshToken]);
+  }, [workspaceId, repo, pr.number, refreshToken]);
 
   const allowedMethods = perms
     ? METHOD_ORDER.filter((m) => perms.mergeMethods[m])
@@ -93,7 +94,7 @@ export function PullRequestActions({
     setError(null);
     setNotice(null);
     try {
-      await getPullRequestService().approve(workspaceId, remote, pr.number);
+      await getPullRequestService().approve(workspaceId, repo, pr.number);
       setNotice('Approved');
       onActed();
     } catch (err) {
@@ -101,7 +102,7 @@ export function PullRequestActions({
     } finally {
       setBusy(null);
     }
-  }, [workspaceId, remote, pr.number, onActed]);
+  }, [workspaceId, repo, pr.number, onActed]);
 
   const handleMerge = useCallback(
     async (method: MergeMethod, commitTitle?: string, commitMessage?: string) => {
@@ -112,7 +113,7 @@ export function PullRequestActions({
       try {
         const res = await getPullRequestService().merge(
           workspaceId,
-          remote,
+          repo,
           pr.number,
           method,
           commitTitle,
@@ -126,7 +127,7 @@ export function PullRequestActions({
         setBusy(null);
       }
     },
-    [workspaceId, remote, pr.number, onActed],
+    [workspaceId, repo, pr.number, onActed],
   );
 
   if (!perms) return null;

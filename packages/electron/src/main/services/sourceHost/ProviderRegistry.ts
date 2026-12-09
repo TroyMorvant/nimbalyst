@@ -9,7 +9,13 @@ export interface ProviderRegistryDeps {
   detectRemote(workspacePath: string): Promise<{ host: string; path: string } | null>;
   getOverride(workspacePath: string): { provider: ProviderId | 'none'; apiHost?: string } | undefined;
   probes: Partial<Record<ProviderId, HostAuthProbe>>;
-  providers: Partial<Record<ProviderId, SourceHostProvider>>;
+  /**
+   * Provider factories, called on the first `getProvider()` for that id.
+   * Building a provider can need the database, which is not ready when the
+   * registry is first used, so nothing is built at construction or in
+   * `resolve()`.
+   */
+  providers: Partial<Record<ProviderId, () => SourceHostProvider>>;
 }
 
 /** Probe order; the first authed provider wins. */
@@ -18,6 +24,7 @@ const PROBE_ORDER: ProviderId[] = ['github', 'gitlab'];
 export class ProviderRegistry {
   /** Lowercased host -> provider that has a CLI login there, or null if none does. */
   private readonly probeCache = new Map<string, ProviderId | null>();
+  private readonly builtProviders = new Map<ProviderId, SourceHostProvider>();
 
   constructor(private readonly deps: ProviderRegistryDeps) {}
 
@@ -52,9 +59,13 @@ export class ProviderRegistry {
   }
 
   getProvider(provider: ProviderId): SourceHostProvider {
-    const found = this.deps.providers[provider];
-    if (!found) throw new Error(`No source-host provider registered for ${provider}`);
-    return found;
+    const built = this.builtProviders.get(provider);
+    if (built) return built;
+    const factory = this.deps.providers[provider];
+    if (!factory) throw new Error(`No source-host provider registered for ${provider}`);
+    const created = factory();
+    this.builtProviders.set(provider, created);
+    return created;
   }
 
   clearProbeCache(host?: string): void {

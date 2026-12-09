@@ -26,10 +26,11 @@ import { FilesChangedTab } from './tabs/FilesChangedTab';
 import { CommitsTab } from './tabs/CommitsTab';
 import { ChecksTab } from './tabs/ChecksTab';
 import type { PrTrackerContext } from './usePrTrackerContext';
+import type { RepoRef } from '../../../shared/sourceHost';
 
 interface PullRequestDetailProps {
   workspaceId: string;
-  remote: string;
+  repo: RepoRef;
   pr: ChangeRequestRow;
   /** Tracker items + linked sessions for this PR, resolved by the mode. */
   trackerContext: PrTrackerContext;
@@ -58,7 +59,7 @@ function htmlUrlOf(pr: ChangeRequestRow): string | null {
 
 export function PullRequestDetail({
   workspaceId,
-  remote,
+  repo,
   pr,
   trackerContext,
   onClose,
@@ -100,7 +101,7 @@ export function PullRequestDetail({
           <div className="flex items-center gap-2 shrink-0">
             <PullRequestActions
               workspaceId={workspaceId}
-              remote={remote}
+              repo={repo}
               pr={pr}
               refreshToken={refreshToken}
               onActed={() => setRefreshToken((t) => t + 1)}
@@ -141,7 +142,7 @@ export function PullRequestDetail({
         {/* Tracker / session context for this PR */}
         <div className="mt-1.5">
           <PrTrackerStrip
-            remote={remote}
+            remote={repo.path}
             prNumber={pr.number}
             context={trackerContext}
             prState={pr.state}
@@ -171,16 +172,16 @@ export function PullRequestDetail({
       {/* Body */}
       <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
         {activeTab === 'conversation' && (
-          <ConversationTab workspaceId={workspaceId} remote={remote} pr={pr} refreshToken={refreshToken} />
+          <ConversationTab workspaceId={workspaceId} repo={repo} pr={pr} refreshToken={refreshToken} />
         )}
         {activeTab === 'files' && (
-          <FilesChangedTab workspaceId={workspaceId} remote={remote} pr={pr} refreshToken={refreshToken} />
+          <FilesChangedTab workspaceId={workspaceId} repo={repo} pr={pr} refreshToken={refreshToken} />
         )}
         {activeTab === 'commits' && (
-          <CommitsTab workspaceId={workspaceId} remote={remote} pr={pr} refreshToken={refreshToken} />
+          <CommitsTab workspaceId={workspaceId} repo={repo} pr={pr} refreshToken={refreshToken} />
         )}
         {activeTab === 'checks' && (
-          <ChecksTab workspaceId={workspaceId} remote={remote} pr={pr} refreshToken={refreshToken} />
+          <ChecksTab workspaceId={workspaceId} repo={repo} pr={pr} refreshToken={refreshToken} />
         )}
       </div>
     </div>

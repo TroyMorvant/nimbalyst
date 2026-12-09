@@ -51,7 +51,7 @@ import {
   sortBySavedOrder,
   canHideGutterItem,
 } from './navGutterItems';
-import { prRemoteAtom } from '../../store/atoms/pullRequests';
+import { sourceHostAtom } from '../../store/atoms/pullRequests';
 import { AgentSessionsPopover } from './AgentSessionsPopover';
 
 export type NavigationMode = 'planning' | 'coding';
@@ -190,15 +190,13 @@ export const NavigationGutter: React.FC<NavigationGutterProps> = ({
   // workspace is open.
   const pagesAvailable = useAtomValue(pagesAvailableAtom);
 
-  // Only show the PR review button when the active workspace has a GitHub
-  // remote (detected by pullRequestListeners). Guard on workspacePath so a
-  // stale remote from a previous project doesn't surface the button.
-  const prRemote = useAtomValue(prRemoteAtom);
-  const hasPrRemote =
-    developerMode &&
-    !!prRemote &&
-    !!workspacePath &&
-    prRemote.workspacePath === workspacePath;
+  // Show the PR review button whenever the active workspace has a parseable
+  // remote, resolved or not (detected by pullRequestListeners); only an
+  // explicit `none` override or no remote hides it. Guard on workspacePath so
+  // a stale result from a previous project doesn't surface the button.
+  const sourceHost = useAtomValue(sourceHostAtom);
+  const info = workspacePath && sourceHost?.workspacePath === workspacePath ? sourceHost : null;
+  const hasPrRemote = developerMode && !!info && info.resolution.status !== 'none';
 
   // Check if mobile sync is configured for this workspace
   const syncEnabled = useAtomValue(syncEnabledAtom);

@@ -30,12 +30,13 @@ import { IssueActivityTab } from './tabs/IssueActivityTab';
 import { IssueLocalTab } from './tabs/IssueLocalTab';
 import type { IssueOverlayWrite } from './useIssueOverlay';
 import type { IssueTrackerContext } from './useIssueTrackerContext';
+import type { RepoRef } from '../../../../shared/sourceHost';
 
 export type IssueDetailTab = 'conversation' | 'activity' | 'local';
 
 interface GithubIssueDetailProps {
   workspaceId: string;
-  remote: string;
+  repo: RepoRef;
   /** The selected row from the list cache. */
   issue: HostedIssueRow;
   activeTab: IssueDetailTab;
@@ -62,7 +63,7 @@ const DETAIL_POLL_MS = 60_000;
 
 export function GithubIssueDetail({
   workspaceId,
-  remote,
+  repo,
   issue: listRow,
   activeTab,
   onTabChange,
@@ -72,6 +73,7 @@ export function GithubIssueDetail({
   onOverlayWrite,
   onOpenSession,
 }: GithubIssueDetailProps): JSX.Element {
+  const remote = repo.path;
   const fetched = useAtomValue(githubIssueDetailAtom);
   const setFetched = useSetAtom(githubIssueDetailAtom);
   const [refreshToken, setRefreshToken] = useState(0);
@@ -93,7 +95,7 @@ export function GithubIssueDetail({
     let cancelled = false;
     setFetchError(null);
     getGithubIssueService()
-      .get(workspaceId, remote, listRow.number)
+      .get(workspaceId, repo, listRow.number)
       .then((row) => {
         if (!cancelled) setFetched(row);
       })
@@ -109,7 +111,7 @@ export function GithubIssueDetail({
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, remote, listRow.number, refreshToken, setFetched]);
+  }, [workspaceId, repo, listRow.number, refreshToken, setFetched]);
 
   // Number alone is not identity: the atom is global, so a row fetched for a
   // different repository (or workspace) sharing this number must not render.
@@ -219,7 +221,7 @@ export function GithubIssueDetail({
         {activeTab === 'conversation' && (
           <IssueConversationTab
             workspaceId={workspaceId}
-            remote={remote}
+            repo={repo}
             issue={issue}
             refreshToken={refreshToken}
           />
@@ -227,7 +229,7 @@ export function GithubIssueDetail({
         {activeTab === 'activity' && (
           <IssueActivityTab
             workspaceId={workspaceId}
-            remote={remote}
+            repo={repo}
             issue={issue}
             refreshToken={refreshToken}
           />
@@ -235,7 +237,7 @@ export function GithubIssueDetail({
         {activeTab === 'local' && (
           <IssueLocalTab
             workspaceId={workspaceId}
-            remote={remote}
+            repo={repo}
             issue={issue}
             context={trackerContext}
             linkedPrNumbers={linkedPrNumbers}

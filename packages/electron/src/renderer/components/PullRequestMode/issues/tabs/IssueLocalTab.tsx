@@ -46,10 +46,11 @@ import type { IssueOverlayWrite } from '../useIssueOverlay';
 import type { IssueTrackerContext } from '../useIssueTrackerContext';
 import { IssueAdoptionPanel } from './IssueAdoptionPanel';
 import { IssueLocalSection as Panel } from './IssueLocalSection';
+import type { RepoRef } from '../../../../../shared/sourceHost';
 
 interface IssueLocalTabProps {
   workspaceId: string;
-  remote: string;
+  repo: RepoRef;
   issue: HostedIssueRow;
   /** Tracker items, overlay, and sessions for this issue, resolved by the panel. */
   context: IssueTrackerContext;
@@ -351,13 +352,14 @@ function LinkTrackerItemButton({
 
 export function IssueLocalTab({
   workspaceId,
-  remote,
+  repo,
   issue,
   context,
   linkedPrNumbers,
   onWrite,
   onOpenSession,
 }: IssueLocalTabProps): JSX.Element {
+  const remote = repo.path;
   const { items, overlay, sessions } = context;
   const setWindowMode = useSetAtom(setWindowModeAtom);
   const [busy, setBusy] = useState(false);
@@ -464,7 +466,7 @@ export function IssueLocalTab({
       */}
       <IssueAdoptionPanel
         workspaceId={workspaceId}
-        remote={remote}
+        repo={repo}
         issue={issue}
         overlay={overlay}
       />

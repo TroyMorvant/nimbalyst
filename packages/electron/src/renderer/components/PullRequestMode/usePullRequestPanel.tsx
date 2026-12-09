@@ -39,11 +39,12 @@ import { PullRequestDetail } from './PullRequestDetail';
 import { buildReviewContributionDraft } from './prFormat';
 import { usePrAiContext } from './usePrAiContext';
 import { usePrTrackerContext, usePrTrackerReferences } from './usePrTrackerContext';
+import type { RepoRef } from '../../../shared/sourceHost';
 
 interface PullRequestPanelOptions {
   workspacePath: string;
-  /** The workspace's GitHub remote, or null when it has none. */
-  remote: string | null;
+  /** The workspace's resolved repo, or null when it has none or is unresolved. */
+  repo: RepoRef | null;
   /** Whether the GitHub panel itself is the active content mode. */
   isActive: boolean;
   /** Whether the PR list is the one currently showing in the panel. */
@@ -53,11 +54,13 @@ interface PullRequestPanelOptions {
 
 export function usePullRequestPanel({
   workspacePath,
-  remote,
+  repo,
   isActive,
   isVisible,
   chatRef,
 }: PullRequestPanelOptions): GithubPanelSlots {
+  // Cache rows, tracker references and navigate requests are keyed by path.
+  const remote = repo?.path ?? null;
   const layout = useAtomValue(prModeLayoutAtom);
   const setLayout = useSetAtom(setPrModeLayoutAtom);
   const prList = useAtomValue(prListAtom);
@@ -70,13 +73,13 @@ export function usePullRequestPanel({
   // panel's poller rather than this list's — the same scheduler also refreshes
   // the issue cache — so it follows the panel, not the visible list.
   useEffect(() => {
-    if (!remote) return;
+    if (!repo) return;
     const service = getPullRequestService();
-    void service.startPolling(workspacePath, workspacePath, remote);
+    void service.startPolling(workspacePath, workspacePath, repo);
     return () => {
       void service.stopPolling(workspacePath);
     };
-  }, [workspacePath, remote]);
+  }, [workspacePath, repo]);
 
   // Resolve pending navigate-to-PR requests (nimbalyst:navigate-pr) to a list
   // selection. When the PR isn't in the cached list yet, trigger a poll and
@@ -97,7 +100,7 @@ export function usePullRequestPanel({
 
   // Drive the scheduler's foreground set + trigger an immediate poll on enter.
   useEffect(() => {
-    if (!remote) return;
+    if (!repo) return;
     const service = getPullRequestService();
     service.setFocus(workspacePath, isActive);
     if (isActive) {
@@ -106,7 +109,7 @@ export function usePullRequestPanel({
     return () => {
       service.setFocus(workspacePath, false);
     };
-  }, [workspacePath, isActive, remote]);
+  }, [workspacePath, isActive, repo]);
 
   // `open` / `closed` are mutually exclusive; the rest toggle independently.
   const handleToggleFilter = useCallback(
@@ -194,18 +197,18 @@ export function usePullRequestPanel({
   const hasPrSessions = prTrackerContext.sessions.length > 0;
   const recoveryAttempted = useRef(new Set<string>()).current;
   useEffect(() => {
-    if (!isActive || !selectedPr || !remote || hasPrSessions) return;
+    if (!isActive || !selectedPr || !repo || !remote || hasPrSessions) return;
     const key = `${workspacePath}|${remote.toLowerCase()}|${selectedPr.number}`;
     if (recoveryAttempted.has(key)) return;
     recoveryAttempted.add(key);
     const pr = selectedPr;
     getPullRequestService()
-      .findReviewSessions(workspacePath, remote, pr.number)
+      .findReviewSessions(workspacePath, repo, pr.number)
       .then((sessionIds) => linkSessionsToPrTrackers(sessionIds, pr))
       .catch((err: unknown) =>
         console.error('[usePullRequestPanel] Failed to recover PR review sessions', err),
       );
-  }, [isActive, selectedPr, remote, workspacePath, hasPrSessions, linkSessionsToPrTrackers, recoveryAttempted]);
+  }, [isActive, selectedPr, repo, remote, workspacePath, hasPrSessions, linkSessionsToPrTrackers, recoveryAttempted]);
 
   const handleOpenSessionInChat = useCallback((sessionId: string) => {
     chatRef.current?.openSession(sessionId);
@@ -226,11 +229,11 @@ export function usePullRequestPanel({
   // merged), then jump to Agent mode with that worktree selected so the dev
   // can work the branch with an agent.
   const handleOpenInWorktree = useCallback(async () => {
-    if (!selectedPr || !remote) return;
+    if (!selectedPr || !repo) return;
     try {
       const worktree = await getPullRequestService().openWorktree(
         workspacePath,
-        remote,
+        repo,
         selectedPr.number,
       );
       // Reuse the worktree's existing session or spawn one, then select it —
@@ -246,7 +249,7 @@ export function usePullRequestPanel({
     } catch (err) {
       console.error('[usePullRequestPanel] Failed to open PR worktree', err);
     }
-  }, [selectedPr, remote, workspacePath, setWindowMode, linkSessionsToPrTrackers]);
+  }, [selectedPr, repo, workspacePath, setWindowMode, linkSessionsToPrTrackers]);
 
   return {
     sidebar: (
@@ -261,14 +264,14 @@ export function usePullRequestPanel({
     list: (
       <PullRequestListView
         workspaceId={workspacePath}
-        remote={remote}
+        repo={repo}
         isActive={isActive && isVisible}
       />
     ),
-    detail: selectedPr && remote ? (
+    detail: selectedPr && repo ? (
       <PullRequestDetail
         workspaceId={workspacePath}
-        remote={remote}
+        repo={repo}
         pr={selectedPr}
         trackerContext={prTrackerContext}
         onClose={() => setLayout({ selectedItemId: null })}

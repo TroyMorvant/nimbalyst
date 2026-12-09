@@ -28,10 +28,11 @@ import { getRecordStatus } from '@nimbalyst/runtime/plugins/TrackerPlugin/tracke
 import { usePrTrackerReferences, useSessionCountsByTrackerItem } from './usePrTrackerContext';
 import { GithubListToolbar, type GithubListSortOption } from './GithubListToolbar';
 import { matchesGithubListSearch } from './githubListSearch';
+import type { RepoRef } from '../../../shared/sourceHost';
 
 interface PullRequestListViewProps {
   workspaceId: string;
-  remote: string | null;
+  repo: RepoRef | null;
   isActive: boolean;
 }
 
@@ -43,7 +44,7 @@ const SORT_OPTIONS: GithubListSortOption<PrSortKey>[] = [
 
 export function PullRequestListView({
   workspaceId,
-  remote,
+  repo,
   isActive,
 }: PullRequestListViewProps): JSX.Element {
   const layout = useAtomValue(prModeLayoutAtom);
@@ -60,7 +61,7 @@ export function PullRequestListView({
 
   const [search, setSearch] = useState('');
 
-  const trackerReferences = usePrTrackerReferences(remote);
+  const trackerReferences = usePrTrackerReferences(repo?.path ?? null);
   const sessionCountsByItem = useSessionCountsByTrackerItem();
 
   const { activeFilters, trackerStatusFilters, sortKey, selectedItemId } = layout;
@@ -68,11 +69,11 @@ export function PullRequestListView({
   const awaitingMyReview = activeFilters.includes('awaiting-review');
 
   const runFetch = useCallback(async () => {
-    if (!remote) return;
+    if (!repo) return;
     setLoading(true);
     setError(null);
     try {
-      const rows = await getPullRequestService().list(workspaceId, remote, {
+      const rows = await getPullRequestService().list(workspaceId, repo, {
         state: stateParam,
         awaitingMyReview,
       });
@@ -82,15 +83,15 @@ export function PullRequestListView({
     } finally {
       setLoading(false);
     }
-  }, [workspaceId, remote, stateParam, awaitingMyReview, setPrList, setLoading, setError]);
+  }, [workspaceId, repo, stateParam, awaitingMyReview, setPrList, setLoading, setError]);
 
   // Fetch on enter / filter change / poll broadcast.
   useEffect(() => {
-    if (isActive && remote) {
+    if (isActive && repo) {
       void runFetch();
     }
     // listUpdated?.version is the poll-broadcast trigger.
-  }, [isActive, remote, runFetch, listUpdated?.version]);
+  }, [isActive, repo, runFetch, listUpdated?.version]);
 
   // Client-side narrowing + sort over the cached rows.
   const visibleRows = useMemo(() => {

@@ -53,14 +53,16 @@ export function getProviderRegistry(): ProviderRegistry {
       detectRemote: (workspacePath) => gitStatusService.detectSourceRemote(workspacePath),
       getOverride: getSourceHostOverride,
       probes: { github: ghCliDetector },
-      providers: { github: getGithubApiService() },
+      // Built on first use: GhApiService needs the database, which may not
+      // be initialized when the registry is first asked to resolve.
+      providers: { github: () => getGithubApiService() },
     });
   }
   return providerRegistry;
 }
 
 export function getGithubPollScheduler(): PullRequestPollScheduler {
-  return initPullRequestPollScheduler(getGithubApiService());
+  return initPullRequestPollScheduler((provider) => getProviderRegistry().getProvider(provider));
 }
 
 export function stopGithubPollScheduler(): void {

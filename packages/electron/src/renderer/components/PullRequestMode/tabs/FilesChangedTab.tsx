@@ -30,10 +30,11 @@ import {
   getAllPrFolderPaths,
   type PrDirectoryNode,
 } from '../prFileTree';
+import type { RepoRef } from '../../../../shared/sourceHost';
 
 interface FilesChangedTabProps {
   workspaceId: string;
-  remote: string;
+  repo: RepoRef;
   pr: ChangeRequestRow;
   refreshToken: number;
 }
@@ -56,7 +57,7 @@ const STATUS_STYLE: Record<string, { label: string; className: string }> = {
 
 export function FilesChangedTab({
   workspaceId,
-  remote,
+  repo,
   pr,
   refreshToken,
 }: FilesChangedTabProps): JSX.Element {
@@ -100,7 +101,7 @@ export function FilesChangedTab({
     setLoading(true);
     setError(null);
     getPullRequestService()
-      .files(workspaceId, remote, pr.number)
+      .files(workspaceId, repo, pr.number)
       .then((rows) => {
         if (cancelled) return;
         setFiles(rows);
@@ -117,7 +118,7 @@ export function FilesChangedTab({
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, remote, pr.number, refreshToken]);
+  }, [workspaceId, repo, pr.number, refreshToken]);
 
   const directoryTree = useMemo(() => buildPrDirectoryTree(files), [files]);
 
@@ -149,16 +150,16 @@ export function FilesChangedTab({
 
       const [oldContent, newContent] = await Promise.all([
         needBase
-          ? service.fileContents(workspaceId, remote, pr.baseRef, basePath)
+          ? service.fileContents(workspaceId, repo, pr.baseRef, basePath)
           : Promise.resolve(''),
         needHead
-          ? service.fileContents(workspaceId, remote, pr.headSha, file.path)
+          ? service.fileContents(workspaceId, repo, pr.headSha, file.path)
           : Promise.resolve(''),
       ]);
 
       return { oldContent, newContent };
     },
-    [workspaceId, remote, pr.baseRef, pr.headSha],
+    [workspaceId, repo, pr.baseRef, pr.headSha],
   );
 
   useEffect(() => {

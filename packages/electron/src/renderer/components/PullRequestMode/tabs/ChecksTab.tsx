@@ -12,10 +12,11 @@ import {
   type ChangeRequestRow,
   type ChangeRequestCheckRow,
 } from '../../../services/RendererPullRequestService';
+import type { RepoRef } from '../../../../shared/sourceHost';
 
 interface ChecksTabProps {
   workspaceId: string;
-  remote: string;
+  repo: RepoRef;
   pr: ChangeRequestRow;
   refreshToken: number;
 }
@@ -47,7 +48,7 @@ const GROUP_META: Record<CheckGroup, { label: string; icon: string; className: s
 
 const GROUP_ORDER: CheckGroup[] = ['failure', 'pending', 'success', 'other'];
 
-export function ChecksTab({ workspaceId, remote, pr, refreshToken }: ChecksTabProps): JSX.Element {
+export function ChecksTab({ workspaceId, repo, pr, refreshToken }: ChecksTabProps): JSX.Element {
   const [checks, setChecks] = useState<ChangeRequestCheckRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +58,7 @@ export function ChecksTab({ workspaceId, remote, pr, refreshToken }: ChecksTabPr
     setLoading(true);
     setError(null);
     getPullRequestService()
-      .checks(workspaceId, remote, pr.number)
+      .checks(workspaceId, repo, pr.number)
       .then((rows) => {
         if (!cancelled) setChecks(rows);
       })
@@ -70,7 +71,7 @@ export function ChecksTab({ workspaceId, remote, pr, refreshToken }: ChecksTabPr
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, remote, pr.number, refreshToken]);
+  }, [workspaceId, repo, pr.number, refreshToken]);
 
   const grouped = useMemo(() => {
     const map: Record<CheckGroup, ChangeRequestCheckRow[]> = {

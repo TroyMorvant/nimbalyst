@@ -11,7 +11,9 @@ vi.mock('electron-log/main', () => ({
 
 import { PullRequestPollScheduler } from '../PullRequestPollScheduler';
 
-const REPO = { provider: 'github', host: 'github.com', path: 'owner/repo' };
+import type { RepoRef } from '../../../shared/sourceHost';
+
+const REPO: RepoRef = { provider: 'github', host: 'github.com', path: 'owner/repo' };
 
 describe('PullRequestPollScheduler issue lane', () => {
   const send = vi.fn();
@@ -33,14 +35,14 @@ describe('PullRequestPollScheduler issue lane', () => {
 
   it('keeps PR cadence unchanged and uses since after the first issue poll', async () => {
     const intervalSpy = vi.spyOn(globalThis, 'setInterval');
-    const scheduler = new PullRequestPollScheduler({
+    const scheduler = new PullRequestPollScheduler(() => ({
       listPullRequests,
       listIssues,
       getIssuePollCursor,
       setIssuePollCursor,
-    } as never);
+    }) as never);
 
-    scheduler.start('/workspace', '/workspace', 'owner/repo');
+    scheduler.start('/workspace', '/workspace', REPO);
     expect(intervalSpy).toHaveBeenLastCalledWith(expect.any(Function), 5 * 60_000);
     scheduler.setFocus('/workspace', true);
     expect(intervalSpy).toHaveBeenLastCalledWith(expect.any(Function), 60_000);
@@ -82,20 +84,52 @@ describe('PullRequestPollScheduler issue lane', () => {
 
   it('restores the persisted issue cursor after the scheduler is rebuilt', async () => {
     getIssuePollCursor.mockResolvedValue(Date.parse('2026-08-10T09:30:00Z'));
-    const scheduler = new PullRequestPollScheduler({
+    const scheduler = new PullRequestPollScheduler(() => ({
       listPullRequests,
       listIssues,
       getIssuePollCursor,
       setIssuePollCursor,
-    } as never);
+    }) as never);
 
-    scheduler.start('/workspace', '/workspace', 'owner/repo');
+    scheduler.start('/workspace', '/workspace', REPO);
     await scheduler.pollNow('/workspace');
 
     expect(listIssues).toHaveBeenCalledWith('/workspace', REPO, {
       state: 'all',
       since: '2026-08-10T09:30:00.000Z',
     });
+    scheduler.stopAll();
+    vi.useRealTimers();
+  });
+
+  it('polls with the RepoRef it was started with and re-arms only when the repo key changes', async () => {
+    const ghe: RepoRef = { provider: 'github', host: 'ghe.corp', path: 'team/app' };
+    const getProvider = vi.fn(() => ({
+      listPullRequests,
+      listIssues,
+      getIssuePollCursor,
+      setIssuePollCursor,
+    }) as never);
+    const scheduler = new PullRequestPollScheduler(getProvider);
+
+    scheduler.start('/workspace', '/workspace', ghe);
+    await scheduler.pollNow('/workspace');
+    expect(getProvider).toHaveBeenCalledWith('github');
+    expect(listPullRequests).toHaveBeenCalledWith('/workspace', ghe, { state: 'open' });
+    expect(listIssues.mock.calls[0][1]).toEqual(ghe);
+    expect(send).toHaveBeenCalledWith('pr:list-updated', { workspacePath: '/workspace', remote: 'team/app' });
+
+    // Same repo key (case-insensitive host/path): the issue cursor stays loaded.
+    scheduler.start('/workspace', '/workspace', { ...ghe, host: 'GHE.corp', path: 'Team/App' });
+    await scheduler.pollNow('/workspace');
+    expect(getIssuePollCursor).toHaveBeenCalledTimes(1);
+
+    // Same path on another host is a different repo: re-armed, cursor reloaded.
+    scheduler.start('/workspace', '/workspace', REPO);
+    await scheduler.pollNow('/workspace');
+    expect(getIssuePollCursor).toHaveBeenCalledTimes(2);
+    expect(listPullRequests).toHaveBeenLastCalledWith('/workspace', REPO, { state: 'open' });
+
     scheduler.stopAll();
     vi.useRealTimers();
   });

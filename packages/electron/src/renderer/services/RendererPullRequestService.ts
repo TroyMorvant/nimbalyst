@@ -22,6 +22,7 @@ import type {
   ReviewThreadsResult as MainReviewThreadsResult,
 } from '../../main/services/GhApiService';
 import type { PrPermissions as MainPrPermissions } from '../../main/services/prPermissions';
+import type { RepoRef, SourceHostResolution } from '../../shared/sourceHost';
 
 export type ChangeRequestRow = MainChangeRequestRow;
 export type ChangeRequestFileRow = MainChangeRequestFileRow;
@@ -36,8 +37,6 @@ export type ReviewThreadsResult = MainReviewThreadsResult;
 
 /** What the user may do on a PR, per `gh` access control. */
 export type PullRequestPermissions = MainPrPermissions;
-
-type PrRemote = { remote: string; host: string };
 
 function requireApi(): NonNullable<typeof window.electronAPI> {
   if (!window.electronAPI) {
@@ -54,92 +53,99 @@ function unwrap<T>(res: { success: boolean; error?: string; data?: T }, label: s
 }
 
 export class RendererPullRequestService {
-  async detectRemote(workspacePath: string): Promise<PrRemote | null> {
+  /** The workspace's source host, resolved without probing any CLI. */
+  async detectRemote(workspacePath: string): Promise<SourceHostResolution> {
     const res = await requireApi().prDetectRemote(workspacePath);
-    if (!res.success) {
-      throw new Error(res.error || 'detectRemote failed');
-    }
-    return res.data ?? null;
+    return unwrap(res, 'pr:detect-remote');
+  }
+
+  /**
+   * Resolve the workspace's source host. With `probe: true` an unknown host is
+   * checked against each provider's CLI login; only the panel asks for that.
+   */
+  async resolveSourceHost(workspacePath: string, opts: { probe: boolean }): Promise<SourceHostResolution> {
+    const res = await requireApi().sourceHostResolve(workspacePath, opts);
+    return unwrap(res, 'source-host:resolve');
   }
 
   async list(
     workspaceId: string,
-    remote: string,
+    repo: RepoRef,
     filters?: ChangeRequestListFilters,
   ): Promise<ChangeRequestRow[]> {
-    const res = await requireApi().prList(workspaceId, remote, filters);
+    const res = await requireApi().prList(workspaceId, repo, filters);
     return unwrap(res, 'pr:list');
   }
 
-  async get(workspaceId: string, remote: string, number: number): Promise<ChangeRequestRow> {
-    const res = await requireApi().prGet(workspaceId, remote, number);
+  async get(workspaceId: string, repo: RepoRef, number: number): Promise<ChangeRequestRow> {
+    const res = await requireApi().prGet(workspaceId, repo, number);
     return unwrap(res, 'pr:get');
   }
 
-  async files(workspaceId: string, remote: string, number: number): Promise<ChangeRequestFileRow[]> {
-    const res = await requireApi().prFiles(workspaceId, remote, number);
+  async files(workspaceId: string, repo: RepoRef, number: number): Promise<ChangeRequestFileRow[]> {
+    const res = await requireApi().prFiles(workspaceId, repo, number);
     return unwrap(res, 'pr:files');
   }
 
   async fileContents(
     workspaceId: string,
-    remote: string,
+    repo: RepoRef,
     ref: string,
     path: string,
   ): Promise<string> {
-    const res = await requireApi().prFileContents(workspaceId, remote, ref, path);
+    const res = await requireApi().prFileContents(workspaceId, repo, ref, path);
     const data = unwrap(res, 'pr:file-contents');
     return data.content;
   }
 
   async commits(
     workspaceId: string,
-    remote: string,
+    repo: RepoRef,
     number: number,
   ): Promise<ChangeRequestCommitRow[]> {
-    const res = await requireApi().prCommits(workspaceId, remote, number);
+    const res = await requireApi().prCommits(workspaceId, repo, number);
     return unwrap(res, 'pr:commits');
   }
 
   async checks(
     workspaceId: string,
-    remote: string,
+    repo: RepoRef,
     number: number,
   ): Promise<ChangeRequestCheckRow[]> {
-    const res = await requireApi().prChecks(workspaceId, remote, number);
+    const res = await requireApi().prChecks(workspaceId, repo, number);
     return unwrap(res, 'pr:checks');
   }
 
   async conversation(
     workspaceId: string,
-    remote: string,
+    repo: RepoRef,
     number: number,
   ): Promise<PullRequestTimelineEntry[]> {
-    const res = await requireApi().prConversation(workspaceId, remote, number);
+    const res = await requireApi().prConversation(workspaceId, repo, number);
     return unwrap(res, 'pr:conversation');
   }
 
   async refreshConversation(
     workspaceId: string,
-    remote: string,
+    repo: RepoRef,
     number: number,
   ): Promise<PullRequestTimelineEntry[]> {
-    const res = await requireApi().prConversationRefresh(workspaceId, remote, number);
+    const res = await requireApi().prConversationRefresh(workspaceId, repo, number);
     return unwrap(res, 'pr:conversation-refresh');
   }
 
-  async refresh(workspaceId: string, remote: string, number?: number): Promise<number> {
-    const res = await requireApi().prRefresh(workspaceId, remote, number);
+  async refresh(workspaceId: string, repo: RepoRef, number?: number): Promise<number> {
+    const res = await requireApi().prRefresh(workspaceId, repo, number);
     const data = unwrap(res, 'pr:refresh');
     return data.fetchedAt;
   }
 
   async reviewThreads(
     workspaceId: string,
-    remote: string,
+    repo: RepoRef,
     number: number,
   ): Promise<ReviewThreadsResult> {
-    const res = await requireApi().prReviewThreads(workspaceId, remote, number);
+    const res = await requireApi().prReviewThreads(workspaceId, repo, number);
     return unwrap(res, 'pr:review-threads');
   }
 
@@ -147,26 +153,26 @@ export class RendererPullRequestService {
 
   async permissions(
     workspaceId: string,
-    remote: string,
+    repo: RepoRef,
     number: number,
   ): Promise<PullRequestPermissions> {
-    const res = await requireApi().prPermissions(workspaceId, remote, number);
+    const res = await requireApi().prPermissions(workspaceId, repo, number);
     return unwrap(res, 'pr:permissions');
   }
 
-  async approve(workspaceId: string, remote: string, number: number, body?: string): Promise<void> {
-    const res = await requireApi().prApprove(workspaceId, remote, number, body);
+  async approve(workspaceId: string, repo: RepoRef, number: number, body?: string): Promise<void> {
+    const res = await requireApi().prApprove(workspaceId, repo, number, body);
     unwrap(res, 'pr:approve');
   }
 
-  async comment(workspaceId: string, remote: string, number: number, body: string): Promise<void> {
-    const res = await requireApi().prComment(workspaceId, remote, number, body);
+  async comment(workspaceId: string, repo: RepoRef, number: number, body: string): Promise<void> {
+    const res = await requireApi().prComment(workspaceId, repo, number, body);
     unwrap(res, 'pr:comment');
   }
 
   async merge(
     workspaceId: string,
-    remote: string,
+    repo: RepoRef,
     number: number,
     method: MergeMethod,
     commitTitle?: string,
@@ -174,7 +180,7 @@ export class RendererPullRequestService {
   ): Promise<{ merged: boolean; sha: string | null }> {
     const res = await requireApi().prMerge(
       workspaceId,
-      remote,
+      repo,
       number,
       method,
       commitTitle,
@@ -185,8 +191,8 @@ export class RendererPullRequestService {
 
   // ----- Polling scheduler -----------------------
 
-  async startPolling(workspacePath: string, workspaceId: string, remote: string): Promise<void> {
-    const res = await requireApi().prStartPolling(workspacePath, workspaceId, remote);
+  async startPolling(workspacePath: string, workspaceId: string, repo: RepoRef): Promise<void> {
+    const res = await requireApi().prStartPolling(workspacePath, workspaceId, repo);
     unwrap(res, 'pr:start-polling');
   }
 
@@ -217,10 +223,10 @@ export class RendererPullRequestService {
   /** Create (or reuse) a worktree bound to a PR and return it. */
   async openWorktree(
     workspaceId: string,
-    remote: string,
+    repo: RepoRef,
     number: number,
   ): Promise<{ id: string; name: string; path: string; branch: string }> {
-    const res = await requireApi().prOpenWorktree(workspaceId, remote, number);
+    const res = await requireApi().prOpenWorktree(workspaceId, repo, number);
     return unwrap(res, 'pr:open-worktree');
   }
 
@@ -237,8 +243,8 @@ export class RendererPullRequestService {
   }
 
   /** Sessions the panel started for this PR before it kept overlays (NIM-7657). */
-  async findReviewSessions(workspacePath: string, remote: string, number: number): Promise<string[]> {
-    const res = await requireApi().invoke('pr:find-review-sessions', workspacePath, remote, number);
+  async findReviewSessions(workspacePath: string, repo: RepoRef, number: number): Promise<string[]> {
+    const res = await requireApi().invoke('pr:find-review-sessions', workspacePath, repo, number);
     return unwrap(res, 'pr:find-review-sessions');
   }
 

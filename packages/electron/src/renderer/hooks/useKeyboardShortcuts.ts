@@ -16,7 +16,7 @@ import {
   activeWorkspacePathAtom,
   closeOpenProjectAtom,
 } from '../store/atoms/openProjects';
-import { prRemoteAtom } from '../store/atoms/pullRequests';
+import { sourceHostAtom } from '../store/atoms/pullRequests';
 import { developerModeAtom } from '../store/atoms/appSettings';
 import { sessionLaunchPopupRequestAtom, trackerQuickCreateRequestAtom } from '../store/atoms/appCommands';
 import { titleBarCreateMenusAtom, type TitleBarCreateMenuItem } from '../store/atoms/titleBarCreate';
@@ -298,10 +298,11 @@ export function useKeyboardShortcuts({
         }
       }
       // Cmd+U to switch to PR Review mode (only when the active workspace has a
-      // GitHub remote, mirroring the gutter button's visibility).
+      // parseable remote, mirroring the gutter button's visibility).
       if (workspaceMode && developerMode && isAppModifier && !e.shiftKey && !e.altKey && e.key === 'u') {
-        const prRemote = store.get(prRemoteAtom);
-        if (prRemote && prRemote.workspacePath === store.get(activeWorkspacePathAtom)) {
+        const sourceHost = store.get(sourceHostAtom);
+        const info = sourceHost?.workspacePath === store.get(activeWorkspacePathAtom) ? sourceHost : null;
+        if (info && info.resolution.status !== 'none') {
           e.preventDefault();
           e.stopPropagation();
           if (isFullscreenPanelActive) exitFullscreenPanel();

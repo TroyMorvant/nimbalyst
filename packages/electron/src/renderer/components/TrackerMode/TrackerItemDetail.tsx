@@ -40,7 +40,7 @@ import { trackerItemByIdAtom, trackerDataLoadedAtom } from '@nimbalyst/runtime/p
 import { refreshSessionListAtom, sessionRegistryAtom, type SessionMeta } from '../../store/atoms/sessions';
 import { resolveLinkedSessions } from '../../utils/resolveLinkedSessions';
 import { resolveTranscriptClickPath } from '../../utils/resolveTranscriptClickPath';
-import { prRemoteAtom, navigateToPullRequest } from '../../store/atoms/pullRequests';
+import { sourceHostAtom, sourceHostPath, navigateToPullRequest } from '../../store/atoms/pullRequests';
 import { getRecordPrReferences } from '@nimbalyst/runtime/plugins/TrackerPlugin/prReferences';
 import { buildTrackerDeepLink } from '../../store/atoms/collabDocuments';
 import { requestConfirmation } from '../../dialogs/requestConfirmation';
@@ -305,12 +305,13 @@ export const TrackerItemDetail: React.FC<TrackerItemDetailProps> = ({
 
   // PR reference on the workspace's detected GitHub remote → "Open PR view"
   // jump. Reference-based (url-field match or explicit link), any item type.
-  const prRemote = useAtomValue(prRemoteAtom);
+  const sourceHost = useAtomValue(sourceHostAtom);
+  const remotePath = workspacePath ? sourceHostPath(sourceHost, workspacePath) : null;
   const prReference = useMemo(() => {
-    if (!item || !prRemote || prRemote.workspacePath !== workspacePath) return null;
-    const wanted = prRemote.remote.toLowerCase();
+    if (!item || !remotePath) return null;
+    const wanted = remotePath.toLowerCase();
     return getRecordPrReferences(item).find((ref) => ref.remote === wanted) ?? null;
-  }, [item, prRemote, workspacePath]);
+  }, [item, remotePath]);
   const linkedSessionIds = useMemo(() => new Set(linkedSessions.map((session) => session.id)), [linkedSessions]);
   const canLinkExistingSession = Boolean(item && workspacePath);
   const [isLinkingExistingSession, setIsLinkingExistingSession] = useState(false);

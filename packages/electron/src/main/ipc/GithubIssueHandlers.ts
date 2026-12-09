@@ -8,11 +8,13 @@ import type {
   HostedIssueRow,
 } from "../services/GithubIssuesStore";
 import {
-  getGithubApiService,
   getGithubIssuesStore,
   getGithubPollScheduler,
+  getProviderRegistry,
 } from "../services/GithubServices";
-import { githubRepoRefFromRemote } from "../services/sourceHost/legacyRemote";
+import { assertRepoRef } from "../services/sourceHost/assertRepoRef";
+import type { SourceHostProvider } from "../services/sourceHost/SourceHostProvider";
+import type { RepoRef } from "../../shared/sourceHost";
 import {
   getGithubIssueAdoptionService,
   type GithubIssueAdoptionResult,
@@ -26,7 +28,6 @@ import {
   assertGithubIssueNumber,
   assertGithubIssueState,
   assertGithubWritableIssueState,
-  assertGithubRemote,
   assertWorkspacePath,
 } from "../services/ghApiHelpers";
 import { safeHandle } from "../utils/ipcRegistry";
@@ -44,12 +45,16 @@ function emitIssueListUpdated(workspacePath: string, remote: string): void {
 
 function validateRoute(
   workspacePath: string,
-  remote: string,
+  repo: unknown,
   number?: number
-): void {
+): asserts repo is RepoRef {
   assertWorkspacePath(workspacePath);
-  assertGithubRemote(remote);
+  assertRepoRef(repo);
   if (number !== undefined) assertGithubIssueNumber(number);
+}
+
+function providerFor(repo: RepoRef): SourceHostProvider {
+  return getProviderRegistry().getProvider(repo.provider);
 }
 
 export function registerGithubIssueHandlers(): void {
@@ -58,20 +63,20 @@ export function registerGithubIssueHandlers(): void {
     async (
       _event,
       workspacePath: string,
-      remote: string,
+      repo: RepoRef,
       filters: HostedIssueListFilters = {}
     ): Promise<IPCResponse<HostedIssueRow[]>> => {
       try {
-        validateRoute(workspacePath, remote);
+        validateRoute(workspacePath, repo);
         if (filters.state) assertGithubIssueState(filters.state);
         const rows = await getGithubIssuesStore().list(
           workspacePath,
-          remote,
+          repo.path,
           filters
         );
         return { success: true, data: rows };
       } catch (error) {
-        logger.error("issue:list failed", { workspacePath, remote, error });
+        logger.error("issue:list failed", { workspacePath, repo, error });
         return ghErrorResponse(error);
       }
     }
@@ -82,21 +87,21 @@ export function registerGithubIssueHandlers(): void {
     async (
       _event,
       workspacePath: string,
-      remote: string,
+      repo: RepoRef,
       number: number
     ): Promise<IPCResponse<HostedIssueRow>> => {
       try {
-        validateRoute(workspacePath, remote, number);
-        const row = await getGithubApiService().getIssue(
+        validateRoute(workspacePath, repo, number);
+        const row = await providerFor(repo).getIssue(
           workspacePath,
-          githubRepoRefFromRemote(remote),
+          repo,
           number
         );
         return { success: true, data: row };
       } catch (error) {
         logger.error("issue:get failed", {
           workspacePath,
-          remote,
+          repo,
           number,
           error,
         });
@@ -110,21 +115,21 @@ export function registerGithubIssueHandlers(): void {
     async (
       _event,
       workspacePath: string,
-      remote: string,
+      repo: RepoRef,
       number: number
     ): Promise<IPCResponse<HostedIssueCommentRow[]>> => {
       try {
-        validateRoute(workspacePath, remote, number);
-        const rows = await getGithubApiService().getIssueComments(
+        validateRoute(workspacePath, repo, number);
+        const rows = await providerFor(repo).getIssueComments(
           workspacePath,
-          githubRepoRefFromRemote(remote),
+          repo,
           number
         );
         return { success: true, data: rows };
       } catch (error) {
         logger.error("issue:comments failed", {
           workspacePath,
-          remote,
+          repo,
           number,
           error,
         });
@@ -138,21 +143,21 @@ export function registerGithubIssueHandlers(): void {
     async (
       _event,
       workspacePath: string,
-      remote: string,
+      repo: RepoRef,
       number: number
     ): Promise<IPCResponse<HostedIssueEventRow[]>> => {
       try {
-        validateRoute(workspacePath, remote, number);
-        const rows = await getGithubApiService().getIssueTimeline(
+        validateRoute(workspacePath, repo, number);
+        const rows = await providerFor(repo).getIssueTimeline(
           workspacePath,
-          githubRepoRefFromRemote(remote),
+          repo,
           number
         );
         return { success: true, data: rows };
       } catch (error) {
         logger.error("issue:timeline failed", {
           workspacePath,
-          remote,
+          repo,
           number,
           error,
         });
@@ -166,24 +171,24 @@ export function registerGithubIssueHandlers(): void {
     async (
       _event,
       workspacePath: string,
-      remote: string,
+      repo: RepoRef,
       number: number,
       body: string
     ): Promise<IPCResponse<HostedIssueCommentRow>> => {
       try {
-        validateRoute(workspacePath, remote, number);
-        const row = await getGithubApiService().commentOnIssue(
+        validateRoute(workspacePath, repo, number);
+        const row = await providerFor(repo).commentOnIssue(
           workspacePath,
-          githubRepoRefFromRemote(remote),
+          repo,
           number,
           body
         );
-        emitIssueListUpdated(workspacePath, remote);
+        emitIssueListUpdated(workspacePath, repo.path);
         return { success: true, data: row };
       } catch (error) {
         logger.error("issue:comment failed", {
           workspacePath,
-          remote,
+          repo,
           number,
           error,
         });
@@ -197,25 +202,25 @@ export function registerGithubIssueHandlers(): void {
     async (
       _event,
       workspacePath: string,
-      remote: string,
+      repo: RepoRef,
       number: number,
       state: unknown
     ): Promise<IPCResponse<HostedIssueRow>> => {
       try {
-        validateRoute(workspacePath, remote, number);
+        validateRoute(workspacePath, repo, number);
         assertGithubWritableIssueState(state);
-        const row = await getGithubApiService().setIssueState(
+        const row = await providerFor(repo).setIssueState(
           workspacePath,
-          githubRepoRefFromRemote(remote),
+          repo,
           number,
           state
         );
-        emitIssueListUpdated(workspacePath, remote);
+        emitIssueListUpdated(workspacePath, repo.path);
         return { success: true, data: row };
       } catch (error) {
         logger.error("issue:set-state failed", {
           workspacePath,
-          remote,
+          repo,
           number,
           state,
           error,
@@ -230,20 +235,20 @@ export function registerGithubIssueHandlers(): void {
     async (
       _event,
       workspacePath: string,
-      remote: string,
+      repo: RepoRef,
       options: GithubIssueListOptions = { state: "all" }
     ): Promise<IPCResponse<HostedIssueRow[]>> => {
       try {
-        validateRoute(workspacePath, remote);
-        const rows = await getGithubApiService().listIssues(
+        validateRoute(workspacePath, repo);
+        const rows = await providerFor(repo).listIssues(
           workspacePath,
-          githubRepoRefFromRemote(remote),
+          repo,
           options
         );
-        emitIssueListUpdated(workspacePath, remote);
+        emitIssueListUpdated(workspacePath, repo.path);
         return { success: true, data: rows };
       } catch (error) {
-        logger.error("issue:refresh failed", { workspacePath, remote, error });
+        logger.error("issue:refresh failed", { workspacePath, repo, error });
         return ghErrorResponse(error);
       }
     }
@@ -295,12 +300,12 @@ export function registerGithubIssueHandlers(): void {
     async (
       _event,
       workspacePath: string,
-      remote: string,
+      repo: RepoRef,
       number: number,
       options: { primaryType?: unknown } = {}
     ): Promise<IPCResponse<GithubIssueAdoptionResult>> => {
       try {
-        validateRoute(workspacePath, remote, number);
+        validateRoute(workspacePath, repo, number);
         const primaryType = options.primaryType;
         if (
           primaryType !== undefined &&
@@ -310,17 +315,17 @@ export function registerGithubIssueHandlers(): void {
         }
         const result = await getGithubIssueAdoptionService().adopt({
           workspacePath,
-          remote,
+          repo,
           number,
           primaryType:
             typeof primaryType === "string" ? primaryType.trim() : undefined,
         });
-        emitIssueListUpdated(workspacePath, remote);
+        emitIssueListUpdated(workspacePath, repo.path);
         return { success: true, data: result };
       } catch (error) {
         logger.error("issue:adopt failed", {
           workspacePath,
-          remote,
+          repo,
           number,
           error,
         });

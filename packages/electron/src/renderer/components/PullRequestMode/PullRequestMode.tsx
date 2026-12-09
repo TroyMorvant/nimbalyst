@@ -20,7 +20,8 @@ import type { JSX } from 'react';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
 import {
-  prRemoteAtom,
+  sourceHostAtom,
+  resolvedRepo,
   prModeLayoutAtom,
   setPrModeLayoutAtom,
   prListAtom,
@@ -28,6 +29,8 @@ import {
   type GithubListKind,
 } from '../../store/atoms/pullRequests';
 import { githubIssueListAtom } from '../../store/atoms/githubIssues';
+import { loadCliStatus, probeSourceHost } from '../../store/listeners/pullRequestListeners';
+import { repoRefKey } from '../../../shared/sourceHost';
 import { GithubPanelShell, type GithubPanelChatHandle } from './GithubPanelShell';
 import { GithubListSwitcher } from './GithubListSwitcher';
 import { usePullRequestPanel } from './usePullRequestPanel';
@@ -53,14 +56,21 @@ export const PullRequestMode = forwardRef<PullRequestModeRef, PullRequestModePro
   onFileOpen,
   onPanelStateChange,
 }, ref): JSX.Element {
-  const remote = useAtomValue(prRemoteAtom);
+  const sourceHost = useAtomValue(sourceHostAtom);
   const layout = useAtomValue(prModeLayoutAtom);
   const setLayout = useSetAtom(setPrModeLayoutAtom);
   const prList = useAtomValue(prListAtom);
   const issueList = useAtomValue(githubIssueListAtom);
 
-  const remoteForWorkspace =
-    remote && remote.workspacePath === workspacePath ? remote.remote : null;
+  const repo = resolvedRepo(sourceHost, workspacePath);
+  const repoKey = repo ? repoRefKey(repo) : null;
+  const status = sourceHost && sourceHost.workspacePath === workspacePath
+    ? sourceHost.resolution.status
+    : null;
+  const unresolvedHost =
+    sourceHost?.workspacePath === workspacePath && sourceHost.resolution.status === 'unresolved'
+      ? sourceHost.resolution.host
+      : null;
   const chatRef = useRef<GithubPanelChatHandle>(null);
   const activeList = layout.activeGithubList;
 
@@ -71,16 +81,39 @@ export const PullRequestMode = forwardRef<PullRequestModeRef, PullRequestModePro
     void initPrModeLayout(workspacePath);
   }, [workspacePath]);
 
+  // The listener resolves the host without asking any CLI. An unknown host is
+  // probed here, once per activation of the panel for this workspace, so no
+  // `gh`/`glab` process runs until the user opens the panel.
+  const probedWorkspaceRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isActive) {
+      probedWorkspaceRef.current = null;
+      return;
+    }
+    if (status !== 'unresolved' || probedWorkspaceRef.current === workspacePath) return;
+    probedWorkspaceRef.current = workspacePath;
+    void probeSourceHost(workspacePath);
+  }, [isActive, status, workspacePath]);
+
+  // CLI install/auth status for the onboarding state, fetched when the panel
+  // is active with a resolved repo.
+  useEffect(() => {
+    if (!isActive || !repo) return;
+    void loadCliStatus(workspacePath, repo);
+    // repoKey stands in for repo, whose identity changes on every resolve.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isActive, workspacePath, repoKey]);
+
   const prSlots = usePullRequestPanel({
     workspacePath,
-    remote: remoteForWorkspace,
+    repo,
     isActive,
     isVisible: activeList === 'prs',
     chatRef,
   });
   const issueSlots = useIssuePanel({
     workspacePath,
-    remote: remoteForWorkspace,
+    repo,
     isActive,
     isVisible: activeList === 'issues',
     chatRef,
@@ -106,7 +139,7 @@ export const PullRequestMode = forwardRef<PullRequestModeRef, PullRequestModePro
   // remote must not change the hook count, or React throws "Rendered fewer
   // hooks than expected". The shell stays mounted either way, so the panel's
   // collapse state keeps reporting while there is nothing to list.
-  if (!remoteForWorkspace) {
+  if (!repo) {
     return (
       <GithubPanelShell
         ref={chatRef}
@@ -115,7 +148,9 @@ export const PullRequestMode = forwardRef<PullRequestModeRef, PullRequestModePro
         onPanelStateChange={onPanelStateChange}
         placeholder={
           <div className="pr-review-placeholder flex flex-1 items-center justify-center text-nim-muted text-sm">
-            No GitHub remote detected for {workspaceName}.
+            {unresolvedHost
+              ? `Could not determine the source host for ${unresolvedHost}.`
+              : `No GitHub remote detected for ${workspaceName}.`}
           </div>
         }
       />
