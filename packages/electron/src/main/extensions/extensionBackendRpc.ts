@@ -20,6 +20,7 @@
 import type {
   BackendToolCallContext,
   ExtensionPermissionId,
+  ExtensionSourceHost,
   PanelGutterBadgeTone,
 } from '@nimbalyst/extension-sdk';
 
@@ -185,7 +186,8 @@ export type BrokerMethodName =
   | 'devToolExecutor'
   | 'sessions'
   | 'panels'
-  | 'terminals';
+  | 'terminals'
+  | 'getSourceHost';
 
 /** Payload shapes for each broker method. Kept here so both sides share one truth. */
 export interface BrokerPayloads {
@@ -257,6 +259,9 @@ export interface BrokerPayloads {
     // NOTE: no extensionId or workspacePath. The host scopes every op to
     // terminals the calling module's own extension created in its workspace.
   };
+  getSourceHost: Record<string, never>;
+  // NOTE: no workspacePath. The host resolves the calling module's bound
+  // workspace; any field a backend adds to the payload is ignored.
 }
 
 /** Result shapes returned over broker-response for each method. */
@@ -273,6 +278,7 @@ export interface BrokerResults {
   sessions: { result: unknown };
   panels: Record<string, never>;
   terminals: { result: unknown };
+  getSourceHost: ExtensionSourceHost;
 }
 
 /**

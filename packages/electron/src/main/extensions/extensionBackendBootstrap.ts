@@ -51,6 +51,7 @@ import type {
   BackendTerminalsService,
   BackendToolCallContext,
   ExtensionPermissionId,
+  ExtensionSourceHost,
   OwnedSessionSettledEvent,
 } from '@nimbalyst/extension-sdk';
 
@@ -139,7 +140,11 @@ export interface BackendServices {
 
   // -------------------------------------------------------------------------
   // Phase 4 broker methods. Each round-trips to main via postMessage.
-  // EVERY method is permission-gated against the catalog:
+  // Every method is permission-gated against the catalog, except two that are
+  // deliberately ungated (null in BROKER_METHOD_PERMISSIONS): `panels`, which
+  // can only badge the caller's own declared panels, and `getSourceHost`,
+  // which is read-only and reveals only what `git remote -v` already reveals.
+  // Gated methods are checked twice:
   //   1. assertPermission() on the client side (synchronous denial inside the
   //      runtime — never round-trips when denied)
   //   2. Main re-asserts via extensionCapabilityPolicy.assertPermission as
@@ -250,6 +255,15 @@ export interface BackendServices {
    * Requires: `terminals`.
    */
   terminals: BackendTerminalsService;
+
+  /**
+   * The code host the app uses for this module's own workspace (never another
+   * workspace), from the app's source-host registry. Never runs `gh`/`glab`;
+   * answers `{ status: 'none' }` if resolution fails.
+   * No permission required: read-only, and reveals only what `git remote -v`
+   * already reveals.
+   */
+  getSourceHost(): Promise<ExtensionSourceHost>;
 }
 
 class PermissionDeniedInRuntime extends Error {
@@ -436,6 +450,11 @@ function buildServices(ctx: BackendRuntimeContext, send: SendToHost): BackendSer
     },
 
     terminals: buildTerminalsService(assert, send),
+
+    // Deliberately ungated (no assert): read-only, and reveals only what
+    // `git remote -v` already reveals. Main resolves the module's bound
+    // workspace, so the payload carries nothing.
+    getSourceHost: () => makeBrokerCall(send, 'getSourceHost', {}),
 
     // Per Q7: emitEvent / requestPermission / askUserQuestion are NOT injected
     // here. Providers that need them layer their own bridge atop this object.

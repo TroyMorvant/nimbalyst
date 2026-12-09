@@ -120,6 +120,10 @@ const BROKER_METHOD_PERMISSIONS: {
   // the user; every op is scoped to terminals the caller's own extension
   // created in its bound workspace (see backendTerminals.ts).
   terminals: 'terminals',
+  // Ungated: read-only, and reveals only the workspace's code host and project
+  // path, which `git remote -v` already reveals. Resolved for the module's
+  // bound workspace (ctx), never a path from the payload, and never probes.
+  getSourceHost: null,
 } as const;
 
 /** Public state of a single module the host is tracking. */

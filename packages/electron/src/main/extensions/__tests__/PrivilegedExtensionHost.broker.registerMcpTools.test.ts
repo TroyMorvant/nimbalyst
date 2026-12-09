@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * OBSERVED integration test for the privileged broker `registerMcpTools` path.
  *
@@ -65,7 +66,13 @@ vi.mock('../backendPanelBadges', () => ({
   clearBackendPanelGutterBadgesForModule: vi.fn(),
 }));
 
+const resolveSourceHost = vi.fn();
+vi.mock('../../services/GithubServices', () => ({
+  getProviderRegistry: () => ({ resolve: resolveSourceHost }),
+}));
+
 import { PrivilegedExtensionHost } from '../PrivilegedExtensionHost';
+import { logger } from '../../utils/logger';
 import {
   clearBackendPanelGutterBadgesForModule,
   setBackendPanelGutterBadge,
@@ -277,5 +284,68 @@ describe('PrivilegedExtensionHost broker panels', () => {
     expect(clearBackendPanelGutterBadgesForModule).not.toHaveBeenCalled();
     (host as any).setState(managed, { status: 'crashed', exitCode: 1, crashedAt: 0 });
     expect(clearBackendPanelGutterBadgesForModule).toHaveBeenCalledWith('com.nimbalyst.memory', 'memory-engine', '/ws');
+  });
+});
+
+describe('PrivilegedExtensionHost broker getSourceHost', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('needs no grant and resolves the module\'s own workspace, ignoring a forged workspacePath', async () => {
+    const host = new PrivilegedExtensionHost();
+    const sent: Array<Record<string, unknown>> = [];
+    const managed = makeManaged((m) => sent.push(m as Record<string, unknown>));
+    grantMock.mockReturnValue(false);
+    resolveSourceHost.mockResolvedValueOnce({
+      status: 'resolved',
+      repo: { provider: 'gitlab', host: 'gitlab.example.com', path: 'group/sub/repo' },
+    });
+
+    await drive(host, managed, { workspacePath: '/somewhere/else' }, 'getSourceHost');
+
+    expect(grantMock).not.toHaveBeenCalled();
+    // Exactly the host-bound workspace and no options: never probes.
+    expect(resolveSourceHost).toHaveBeenCalledTimes(1);
+    expect(resolveSourceHost).toHaveBeenCalledWith('/ws');
+    expect(sent).toEqual([
+      {
+        kind: 'broker-response',
+        requestId: 'req-1',
+        result: { status: 'resolved', provider: 'gitlab', host: 'gitlab.example.com', path: 'group/sub/repo' },
+      },
+    ]);
+  });
+
+  it('passes unresolved and none through unchanged', async () => {
+    const host = new PrivilegedExtensionHost();
+    const sent: Array<Record<string, unknown>> = [];
+    const managed = makeManaged((m) => sent.push(m as Record<string, unknown>));
+    resolveSourceHost
+      .mockResolvedValueOnce({ status: 'unresolved', host: 'git.corp.example', path: 'team/repo' })
+      .mockResolvedValueOnce({ status: 'none' });
+
+    await drive(host, managed, {}, 'getSourceHost');
+    await drive(host, managed, {}, 'getSourceHost');
+
+    expect(sent.map((m) => m.result)).toEqual([
+      { status: 'unresolved', host: 'git.corp.example', path: 'team/repo' },
+      { status: 'none' },
+    ]);
+  });
+
+  it('answers none and logs a warning when resolution throws, instead of a broker-error', async () => {
+    const host = new PrivilegedExtensionHost();
+    const sent: Array<Record<string, unknown>> = [];
+    const managed = makeManaged((m) => sent.push(m as Record<string, unknown>));
+    const warn = vi.spyOn(logger.main, 'warn');
+    resolveSourceHost.mockRejectedValueOnce(new Error('git exploded: /private/internal/path'));
+
+    await drive(host, managed, {}, 'getSourceHost');
+
+    expect(sent).toEqual([{ kind: 'broker-response', requestId: 'req-1', result: { status: 'none' } }]);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('getSourceHost'),
+      expect.any(Error)
+    );
+    warn.mockRestore();
   });
 });

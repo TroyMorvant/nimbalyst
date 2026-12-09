@@ -728,6 +728,10 @@ Extension panels share one renderer trust domain, so the host-stamped caller ext
 
 Main broadcasts the badge with the module's workspace (`extension-panels:gutter-badge`, `main/extensions/backendPanelBadges.ts`). The renderer listener (`store/listeners/panelGutterBadgeListeners.ts`) shows it only while that workspace is active, re-applies each workspace's value when the project rail switches, and on mount replays the badges main holds, so a badge set before the window loaded is not lost. Badges a module set are cleared when that module stops or crashes.
 
+## Backend Modules: Source host (`ctx.services.getSourceHost`)
+
+`ctx.services.getSourceHost()` returns the code host the app uses for the module's own workspace, so an extension that talks to GitHub or GitLab picks the same provider as the app. It resolves to `{ status: 'resolved', provider: 'github' | 'gitlab', host, path }`, `{ status: 'unresolved', host, path }` for a remote on a host the app has not matched to a provider yet, or `{ status: 'none' }` when there is no usable remote, the project's provider setting is `none`, or resolution failed. Main answers from its source-host registry (`main/services/sourceHost/ProviderRegistry.ts`) for the workspace the module was started for; nothing in the request can name another workspace, and the call never runs `gh` or `glab`. No permission is required: it is read-only and reveals only what `git remote -v` already reveals. Types: `packages/extension-sdk/src/types/backendSourceHost.ts`.
+
 ## Backend Modules: Command Terminals (`ctx.services.terminals`)
 
 A backend module can run a command in a terminal tab that Nimbalyst owns. The tab in the bottom terminal panel is the command's log, so the extension needs no process supervisor, log store, or log viewer of its own, and the user can read, scroll, and type into the process like any terminal. Requires the `terminals` permission. Types: `packages/extension-sdk/src/types/backendTerminals.ts`.
