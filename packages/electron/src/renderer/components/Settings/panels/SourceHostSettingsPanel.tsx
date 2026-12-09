@@ -4,7 +4,10 @@
  *
  * - Project scope: choose the provider override (Automatic, GitHub, GitLab,
  *   None) and an optional API host.
- * - The `gh` account section renders only when the resolved provider is GitHub.
+ * - The `gh` account section renders unless the project is known not to be
+ *   GitHub (override of GitLab or None, or a remote that resolves to GitLab).
+ * - The title and visibility use the panel's own workspace, which need not be
+ *   the active one.
  * - Account selection follows the global-default + per-project-override pattern.
  *
  * - User scope: pick the GLOBAL default account.
@@ -23,8 +26,49 @@ import {
   getPullRequestService,
   type SourceHostOverrideValue,
 } from '../../../services/RendererPullRequestService';
-import { providerUiFor, resolvedRepo, sourceHostAtom } from '../../../store/atoms/pullRequests';
+import { PROVIDER_UI, type SourceHostResolution } from '../../../../shared/sourceHost';
+import { shouldShowGhAccountSection, sourceHostAtom } from '../../../store/atoms/pullRequests';
 import { refreshSourceHost } from '../../../store/listeners/pullRequestListeners';
+
+/**
+ * The source host of `workspacePath`, resolved without probing any CLI. Uses
+ * `sourceHostAtom` when it holds this workspace (it carries probe results the
+ * panel published); otherwise asks main directly. Never writes the atom, so a
+ * non-active workspace cannot overwrite the active one's state. Bump
+ * `reloadKey` to re-detect after the override changes.
+ */
+export function useWorkspaceSourceHost(
+  workspacePath: string | undefined,
+  reloadKey = 0,
+): SourceHostResolution | null {
+  const info = useAtomValue(sourceHostAtom);
+  const [detected, setDetected] = useState<{ workspacePath: string; resolution: SourceHostResolution } | null>(null);
+
+  useEffect(() => {
+    if (!workspacePath) return;
+    let cancelled = false;
+    getPullRequestService()
+      .detectRemote(workspacePath)
+      .then((resolution) => {
+        if (!cancelled) setDetected({ workspacePath, resolution });
+      })
+      .catch(() => {
+        // Labels fall back to GitHub and the account section stays visible.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspacePath, reloadKey]);
+
+  if (!workspacePath) return null;
+  if (info?.workspacePath === workspacePath) return info.resolution;
+  return detected?.workspacePath === workspacePath ? detected.resolution : null;
+}
+
+/** Labels for a resolution; anything not resolved keeps today's GitHub labels. */
+function providerNameFor(resolution: SourceHostResolution | null): string {
+  return PROVIDER_UI[resolution?.status === 'resolved' ? resolution.repo.provider : 'github'].providerName;
+}
 
 interface SourceHostSettingsPanelProps {
   scope: SettingsScope;
@@ -170,15 +214,15 @@ function toChoice(value: SourceHostOverrideValue | null): ProviderChoice {
 }
 
 export function SourceHostSettingsPanel({ scope, workspacePath }: SourceHostSettingsPanelProps): JSX.Element {
-  const info = useAtomValue(sourceHostAtom);
   const service = getPullRequestService();
   const isProject = scope === 'project' && !!workspacePath;
-  const providerName = providerUiFor(info, workspacePath ?? null).providerName;
-  const resolvedProvider = workspacePath ? resolvedRepo(info, workspacePath)?.provider : undefined;
-  // The user-scope default account only applies to GitHub, so it always shows.
-  const showGhAccount = !isProject || resolvedProvider === 'github';
+  const [resolutionKey, setResolutionKey] = useState(0);
+  const resolution = useWorkspaceSourceHost(isProject ? workspacePath : undefined, resolutionKey);
+  const providerName = providerNameFor(resolution);
 
   const [loaded, setLoaded] = useState<SourceHostOverrideValue | null>(null);
+  // The user-scope default account only applies to GitHub, so it always shows.
+  const showGhAccount = !isProject || shouldShowGhAccountSection(loaded, resolution);
   const [choice, setChoice] = useState<ProviderChoice>('automatic');
   const [apiHost, setApiHost] = useState('');
   const [loading, setLoading] = useState(isProject);
@@ -226,6 +270,7 @@ export function SourceHostSettingsPanel({ scope, workspacePath }: SourceHostSett
     try {
       await service.setSourceHostOverride(workspacePath, nextValue);
       setLoaded(nextValue);
+      setResolutionKey((key) => key + 1);
       await refreshSourceHost(workspacePath);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to save the provider setting');

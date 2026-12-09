@@ -7,6 +7,7 @@ import {
   prModeLayoutAtom,
   providerUiFor,
   setPrModeLayoutAtom,
+  shouldShowGhAccountSection,
 } from '../pullRequests';
 
 describe('PR mode layout persistence', () => {
@@ -80,5 +81,21 @@ describe('providerUiFor', () => {
     expect(providerUiFor(resolved('gitlab'), '/other').providerName).toBe('GitHub');
     expect(providerUiFor({ workspacePath: '/ws', resolution: { status: 'unresolved', host: 'h', path: 'p' } }, '/ws').providerName)
       .toBe('GitHub');
+  });
+});
+
+describe('shouldShowGhAccountSection', () => {
+  const resolved = (provider: 'github' | 'gitlab') => ({
+    status: 'resolved' as const,
+    repo: { provider, host: `${provider}.corp`, path: 'o/r' },
+  });
+
+  it('shows the account section unless the project is known not to be GitHub', () => {
+    expect(shouldShowGhAccountSection(null, null)).toBe(true);
+    expect(shouldShowGhAccountSection(null, { status: 'unresolved', host: 'github-work', path: 'o/r' })).toBe(true);
+    expect(shouldShowGhAccountSection(null, resolved('github'))).toBe(true);
+    expect(shouldShowGhAccountSection({ provider: 'gitlab' }, null)).toBe(false);
+    expect(shouldShowGhAccountSection({ provider: 'none' }, { status: 'none' })).toBe(false);
+    expect(shouldShowGhAccountSection(null, resolved('gitlab'))).toBe(false);
   });
 });

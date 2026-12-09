@@ -1247,6 +1247,7 @@ export function SettingsView({
           scope={scope}
           showDirectChatProviders={showDirectChatProviders}
           extensionRoutes={extensionSettingsRoutes}
+          workspacePath={panelWorkspacePath ?? undefined}
           // releaseChannel now comes from Jotai atom in SettingsSidebar
         />
 

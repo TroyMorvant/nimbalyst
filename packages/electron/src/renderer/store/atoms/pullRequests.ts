@@ -11,7 +11,13 @@ import type {
   ChangeRequestRow,
 } from '../../services/RendererPullRequestService';
 import type { GhCliStatus } from '../../services/RendererGhCliService';
-import { PROVIDER_UI, type ProviderUiLabels, type RepoRef, type SourceHostResolution } from '../../../shared/sourceHost';
+import {
+  PROVIDER_UI,
+  type ProviderId,
+  type ProviderUiLabels,
+  type RepoRef,
+  type SourceHostResolution,
+} from '../../../shared/sourceHost';
 
 /**
  * Latest CLI install/auth status for the active workspace's resolved repo,
@@ -53,6 +59,21 @@ export function resolvedRepo(info: SourceHostInfo | null, workspacePath: string)
 export function providerUiFor(info: SourceHostInfo | null, workspacePath: string | null): ProviderUiLabels {
   const repo = workspacePath ? resolvedRepo(info, workspacePath) : null;
   return PROVIDER_UI[repo?.provider ?? 'github'];
+}
+
+/**
+ * Whether project settings show the `gh` account section. It shows unless the
+ * project is known not to be GitHub: a saved override of GitLab or None, or a
+ * remote that resolves to GitLab. Unresolved hosts (GitHub Enterprise, SSH
+ * aliases) and a not-yet-known resolution keep it.
+ */
+export function shouldShowGhAccountSection(
+  override: { provider: ProviderId | 'none' } | null,
+  resolution: SourceHostResolution | null,
+): boolean {
+  if (override?.provider === 'gitlab' || override?.provider === 'none') return false;
+  if (resolution?.status === 'resolved' && resolution.repo.provider === 'gitlab') return false;
+  return true;
 }
 
 /**

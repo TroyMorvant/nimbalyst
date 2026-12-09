@@ -13,7 +13,8 @@ import { getProviderIcon } from '@nimbalyst/runtime/ui/icons/ProviderIcons';
 import { AlphaBadge, SETTINGS_ALPHA_TOOLTIP } from '../common/AlphaBadge';
 import { TEAM_BETA_TOOLTIP } from '../common/TeamBetaNotice';
 import { developerModeAtom } from '../../store/atoms/appSettings';
-import { providerUiFor, sourceHostAtom } from '../../store/atoms/pullRequests';
+import { PROVIDER_UI } from '../../../shared/sourceHost';
+import { useWorkspaceSourceHost } from './panels/SourceHostSettingsPanel';
 import { activeWorkspacePathAtom } from '../../store/atoms/openProjects';
 import { teamsConfiguredAtom } from '../../store/atoms/settingsDomains';
 import { dbActiveBackendAtom } from '../../store/atoms/dbMigration';
@@ -34,6 +35,8 @@ interface SettingsSidebarProps {
   scope?: SettingsScope;
   showDirectChatProviders: boolean;
   extensionRoutes?: readonly ExtensionSettingsRoute[];
+  /** The workspace project settings are showing, when known; defaults to the active one. */
+  workspacePath?: string;
 }
 
 const GROUP_DESCRIPTIONS: Record<string, string> = {
@@ -56,12 +59,18 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
   scope = 'application',
   showDirectChatProviders,
   extensionRoutes = [],
+  workspacePath,
 }) => {
   const developerMode = useAtomValue(developerModeAtom);
   const teamsConfigured = useAtomValue(teamsConfiguredAtom);
-  const sourceHostInfo = useAtomValue(sourceHostAtom);
   const activeWorkspacePath = useAtomValue(activeWorkspacePathAtom);
-  const sourceHostLabel = providerUiFor(sourceHostInfo, activeWorkspacePath ?? null).providerName;
+  // Only project scope lists the source-host route, so only it resolves a host.
+  const sourceHostResolution = useWorkspaceSourceHost(
+    scope === 'project' ? workspacePath ?? activeWorkspacePath ?? undefined : undefined,
+  );
+  const sourceHostLabel = PROVIDER_UI[
+    sourceHostResolution?.status === 'resolved' ? sourceHostResolution.repo.provider : 'github'
+  ].providerName;
   const pgliteActive = useAtomValue(dbActiveBackendAtom) === 'pglite';
   const [extAgentProviders, setExtAgentProviders] = useState<
     Array<{ id: string; name: string; icon?: string; status: string }>
