@@ -208,6 +208,11 @@ Twelve built-in provider lanes, plus any agent an extension contributes. Every l
 ### Pull Request Review Mode
 
 - Integrated GitHub PR view (Cmd+U, developer mode + GitHub remote): list, conversation, files-changed diffs, commits, checks
+- Provider-neutral panel: labels, names and web links follow the project's resolved source-host provider instead of assuming GitHub
+- GitHub Enterprise hosts are routed by host: PR and issue calls go to the host named by the project's remote, with `gh` authenticating per host
+- Per-project source-host setting (project settings, under the resolved provider's name): choose the provider and an optional API host for a project, or `None` to hide the PR mode button; the default is detected from the git remote
+- A remote on a host the app has not matched to a provider does not run `gh` until the PR panel is opened
+- Extension backend modules can read the resolved source host for their workspace with `ctx.services.getSourceHost()` (read-only, no permission required)
 - Approve and merge (squash/merge/rebase) from inside the app; `gh` CLI auth, no stored tokens
 - Open a PR in a git worktree with an agent session on its head branch
 - Tracker integration (reference-based, works with any tracker type): status badge + priority marker on list rows, editable status pill and tracker chips in the detail header, dynamic review-status filter chips
