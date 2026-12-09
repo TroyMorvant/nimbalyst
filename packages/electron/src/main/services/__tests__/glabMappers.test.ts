@@ -1,0 +1,339 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest';
+import type { RepoRef } from '../../../shared/sourceHost';
+import {
+  countDiffLines,
+  mapCommitToRow,
+  mapDiffToFileRow,
+  mapDiscussionToThread,
+  mapJobToCheckRow,
+  mapMergeRequestToRow,
+  mapNoteToTimeline,
+  type GlabDiscussion,
+  type GlabMergeRequest,
+} from '../glabMappers';
+
+const REPO: RepoRef = { provider: 'gitlab', host: 'gitlab.example', path: 'grp/sub/proj' };
+const FETCHED = 1_700_000_000_000;
+
+function mr(overrides: Partial<GlabMergeRequest> = {}): GlabMergeRequest {
+  return {
+    iid: 12,
+    title: 'Add widget',
+    description: 'Body',
+    state: 'opened',
+    draft: false,
+    work_in_progress: false,
+    author: { username: 'alice', avatar_url: 'https://a/av.png' },
+    source_branch: 'feat',
+    target_branch: 'main',
+    sha: 'abc123',
+    has_conflicts: false,
+    detailed_merge_status: 'mergeable',
+    user_notes_count: 4,
+    reviewers: [{ username: 'bob' }],
+    labels: ['bug', 'ui'],
+    web_url: 'https://gitlab.example/grp/sub/proj/-/merge_requests/12',
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-02T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+describe('mapMergeRequestToRow', () => {
+  it('maps a list item with a nested project path', () => {
+    const input = mr();
+    const row = mapMergeRequestToRow(REPO, 'ws', input, FETCHED);
+    expect(row).toMatchObject({
+      id: 'pr_gitlab_gitlab.example_grp_sub_proj_12',
+      workspaceId: 'ws',
+      remote: 'grp/sub/proj',
+      number: 12,
+      title: 'Add widget',
+      body: 'Body',
+      state: 'open',
+      isDraft: false,
+      authorLogin: 'alice',
+      authorAvatarUrl: 'https://a/av.png',
+      headRef: 'feat',
+      headSha: 'abc123',
+      baseRef: 'main',
+      mergeable: 'mergeable',
+      commentsCount: 4,
+      reviewCommentsCount: 0,
+      additions: 0,
+      deletions: 0,
+      changedFiles: 0,
+      ciStatus: null,
+      reviewers: [{ login: 'bob', state: 'requested' }],
+      labels: ['bug', 'ui'],
+      etag: null,
+      createdAt: Date.parse('2026-01-01T00:00:00.000Z'),
+      updatedAt: Date.parse('2026-01-02T00:00:00.000Z'),
+      fetchedAt: FETCHED,
+    });
+    expect((row.raw as { html_url: string }).html_url).toBe(input.web_url);
+    expect((input as { html_url?: string }).html_url).toBeUndefined();
+  });
+
+  it.each([
+    ['opened', 'open'],
+    ['merged', 'merged'],
+    ['closed', 'closed'],
+    ['locked', 'closed'],
+  ] as const)('maps state %s to %s', (state, expected) => {
+    expect(mapMergeRequestToRow(REPO, 'ws', mr({ state }), FETCHED).state).toBe(expected);
+  });
+
+  it('prefers conflicts over the merge status and falls back to unknown', () => {
+    expect(mapMergeRequestToRow(REPO, 'ws', mr({ has_conflicts: true }), FETCHED).mergeable).toBe('conflicting');
+    expect(
+      mapMergeRequestToRow(REPO, 'ws', mr({ detailed_merge_status: 'ci_still_running' }), FETCHED).mergeable,
+    ).toBe('unknown');
+  });
+
+  it('treats work_in_progress as a draft', () => {
+    expect(mapMergeRequestToRow(REPO, 'ws', mr({ draft: undefined, work_in_progress: true }), FETCHED).isDraft).toBe(true);
+  });
+
+  it('reads changes_count as a number, including the capped form', () => {
+    expect(mapMergeRequestToRow(REPO, 'ws', mr({ changes_count: '3' }), FETCHED).changedFiles).toBe(3);
+    expect(mapMergeRequestToRow(REPO, 'ws', mr({ changes_count: '1000+' }), FETCHED).changedFiles).toBe(1000);
+  });
+
+  it.each([
+    ['success', 'success'],
+    ['failed', 'failure'],
+    ['created', 'pending'],
+    ['waiting_for_resource', 'pending'],
+    ['preparing', 'pending'],
+    ['pending', 'pending'],
+    ['running', 'pending'],
+    ['scheduled', 'pending'],
+    ['manual', 'pending'],
+    ['canceled', null],
+    ['skipped', null],
+  ] as const)('maps pipeline status %s to ciStatus %s', (status, expected) => {
+    expect(
+      mapMergeRequestToRow(REPO, 'ws', mr({ head_pipeline: { id: 1, status } }), FETCHED).ciStatus,
+    ).toBe(expected);
+  });
+
+  it('has no ciStatus without a head pipeline', () => {
+    expect(mapMergeRequestToRow(REPO, 'ws', mr({ head_pipeline: null }), FETCHED).ciStatus).toBeNull();
+  });
+});
+
+describe('mapDiffToFileRow', () => {
+  const base = {
+    old_path: 'a.ts',
+    new_path: 'a.ts',
+    new_file: false,
+    deleted_file: false,
+    renamed_file: false,
+    too_large: false,
+    diff: '@@ -1,3 +1,3 @@\n context\n-old\n--- sql comment removed\n+new\n+++ added counter\n+added\n',
+  };
+
+  it('counts hunk lines and keeps the patch for a modified file', () => {
+    expect(mapDiffToFileRow('p', base, FETCHED)).toEqual({
+      prId: 'p',
+      path: 'a.ts',
+      status: 'modified',
+      additions: 3,
+      deletions: 2,
+      patch: base.diff,
+      previousPath: null,
+      fetchedAt: FETCHED,
+    });
+  });
+
+  it('maps a rename with its previous path', () => {
+    const row = mapDiffToFileRow('p', { ...base, old_path: 'old.ts', new_path: 'new.ts', renamed_file: true }, FETCHED);
+    expect(row).toMatchObject({ path: 'new.ts', status: 'renamed', previousPath: 'old.ts' });
+  });
+
+  it('drops the patch for a too_large diff', () => {
+    const row = mapDiffToFileRow('p', { ...base, too_large: true, diff: '' }, FETCHED);
+    expect(row).toMatchObject({ patch: null, additions: 0, deletions: 0 });
+  });
+
+  it('maps added and deleted files', () => {
+    expect(mapDiffToFileRow('p', { ...base, new_file: true }, FETCHED).status).toBe('added');
+    expect(mapDiffToFileRow('p', { ...base, deleted_file: true }, FETCHED).status).toBe('removed');
+  });
+
+  it('ignores file header lines before the first hunk', () => {
+    expect(countDiffLines('--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n')).toEqual({ additions: 1, deletions: 1 });
+  });
+});
+
+describe('mapJobToCheckRow', () => {
+  const job = {
+    id: 9,
+    name: 'unit',
+    stage: 'test',
+    status: 'success',
+    allow_failure: false,
+    web_url: 'https://gitlab.example/j/9',
+    started_at: '2026-01-01T00:00:00.000Z',
+    finished_at: '2026-01-01T00:05:00.000Z',
+  };
+
+  it('maps names, url and times', () => {
+    expect(mapJobToCheckRow('p', job, FETCHED)).toEqual({
+      prId: 'p',
+      checkName: 'test: unit',
+      status: 'completed',
+      conclusion: 'success',
+      detailsUrl: 'https://gitlab.example/j/9',
+      startedAt: Date.parse(job.started_at),
+      completedAt: Date.parse(job.finished_at),
+      fetchedAt: FETCHED,
+    });
+  });
+
+  it.each([
+    ['created', false, 'queued', null],
+    ['pending', false, 'queued', null],
+    ['waiting_for_resource', false, 'queued', null],
+    ['preparing', false, 'queued', null],
+    ['scheduled', false, 'queued', null],
+    ['running', false, 'in_progress', null],
+    ['success', false, 'completed', 'success'],
+    ['failed', false, 'completed', 'failure'],
+    ['failed', true, 'completed', 'neutral'],
+    ['canceled', false, 'completed', 'cancelled'],
+    ['skipped', false, 'completed', 'skipped'],
+    ['manual', false, 'completed', 'action_required'],
+  ] as const)('maps %s (allow_failure %s) to %s/%s', (status, allowFailure, expStatus, expConclusion) => {
+    const row = mapJobToCheckRow(
+      'p',
+      { ...job, status, allow_failure: allowFailure, started_at: null, finished_at: null },
+      FETCHED,
+    );
+    expect(row).toMatchObject({ status: expStatus, conclusion: expConclusion, startedAt: null, completedAt: null });
+  });
+});
+
+describe('mapCommitToRow', () => {
+  it('maps id, message, author name and date with zero stats', () => {
+    expect(
+      mapCommitToRow('p', {
+        id: 'sha1',
+        message: 'Fix it\n\nBody',
+        author_name: 'Alice',
+        authored_date: '2026-01-01T00:00:00.000Z',
+      }),
+    ).toEqual({
+      prId: 'p',
+      sha: 'sha1',
+      message: 'Fix it\n\nBody',
+      authorLogin: 'Alice',
+      authoredAt: Date.parse('2026-01-01T00:00:00.000Z'),
+      additions: 0,
+      deletions: 0,
+    });
+  });
+});
+
+describe('mapNoteToTimeline', () => {
+  const note = {
+    id: 5,
+    body: 'Looks good',
+    author: { username: 'bob', avatar_url: 'https://a/b.png' },
+    created_at: '2026-01-03T00:00:00.000Z',
+    system: false,
+    type: null,
+  };
+
+  it('maps a user comment', () => {
+    expect(mapNoteToTimeline(note)).toEqual({
+      id: 'n_5',
+      type: 'issue_comment',
+      authorLogin: 'bob',
+      authorAvatarUrl: 'https://a/b.png',
+      body: 'Looks good',
+      createdAt: Date.parse(note.created_at),
+      url: null,
+    });
+  });
+
+  it('skips system notes and diff notes', () => {
+    expect(mapNoteToTimeline({ ...note, system: true })).toBeNull();
+    expect(mapNoteToTimeline({ ...note, type: 'DiffNote' })).toBeNull();
+  });
+});
+
+describe('mapDiscussionToThread', () => {
+  const diffNote = {
+    id: 1,
+    type: 'DiffNote' as const,
+    body: 'nit',
+    author: { username: 'bob' },
+    created_at: '2026-01-04T00:00:00.000Z',
+    system: false,
+    position: { new_path: 'src/a.ts', old_path: 'src/a.ts', new_line: 10, old_line: null, head_sha: 'head1' },
+  };
+  const discussion: GlabDiscussion = {
+    id: 'd1',
+    individual_note: false,
+    resolvable: true,
+    resolved: true,
+    notes: [diffNote, { ...diffNote, id: 2, type: 'DiffNote', body: 'fixed', author: { username: 'alice' } }],
+  };
+
+  it('maps a diff discussion on the current head', () => {
+    expect(mapDiscussionToThread(discussion, 'head1')).toEqual({
+      id: 'd1',
+      isResolved: true,
+      isOutdated: false,
+      path: 'src/a.ts',
+      line: 10,
+      comments: [
+        { id: '1', authorLogin: 'bob', body: 'nit', createdAt: Date.parse(diffNote.created_at), url: null },
+        { id: '2', authorLogin: 'alice', body: 'fixed', createdAt: Date.parse(diffNote.created_at), url: null },
+      ],
+    });
+  });
+
+  it('marks a thread outdated when its position head differs from the MR head', () => {
+    expect(mapDiscussionToThread(discussion, 'head2')?.isOutdated).toBe(true);
+  });
+
+  it('falls back to the old path and line for a removed line', () => {
+    const removed = {
+      ...discussion,
+      notes: [{ ...diffNote, position: { new_path: null, old_path: 'gone.ts', new_line: null, old_line: 4, head_sha: 'head1' } }],
+    };
+    expect(mapDiscussionToThread(removed, 'head1')).toMatchObject({ path: 'gone.ts', line: 4 });
+  });
+
+  it('keeps a resolvable general discussion without a position', () => {
+    const general = {
+      id: 'd2',
+      individual_note: false,
+      resolvable: true,
+      resolved: false,
+      notes: [{ ...diffNote, type: 'DiscussionNote' as const, position: undefined }],
+    };
+    expect(mapDiscussionToThread(general, 'head1')).toMatchObject({
+      id: 'd2',
+      isResolved: false,
+      isOutdated: false,
+      path: null,
+      line: null,
+    });
+  });
+
+  it('skips individual notes', () => {
+    const single = {
+      id: 'd3',
+      individual_note: true,
+      resolvable: false,
+      resolved: false,
+      notes: [{ ...diffNote, type: null, position: undefined }],
+    };
+    expect(mapDiscussionToThread(single, 'head1')).toBeNull();
+  });
+});
