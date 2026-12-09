@@ -114,6 +114,7 @@ User picked (1) because the aim includes upstreaming.
 - Add `provider` (default `'github'`) and `host` (default `'github.com'`) columns to `pull_requests`, `github_issues`, their poll-state table, and the worktree PR linkage (`pr_provider`, `pr_host`). Backfill defaults, so existing rows remain valid. Uniqueness becomes `(workspace_id, provider, host, remote, number)`; PR row id includes provider and host for new rows.
 - Table names are **not** renamed in this work (both SQLite and PGLite would need rename migrations for no user-visible gain); TypeScript names become neutral (`ChangeRequestRow`, `HostedIssueRow`, ...) over the existing tables.
 - ~~One new migration in both SQLite and PGLite.~~ Not needed, see the decision above.
+- Decision: worktree PR linkage stays keyed by the bare project path (`prRemote`). It is persisted user data and the renderer compares `prRemote` to the path, so a GitLab project and a GitHub repo with the same path can share worktree linkage.
 
 ### IPC and renderer
 
