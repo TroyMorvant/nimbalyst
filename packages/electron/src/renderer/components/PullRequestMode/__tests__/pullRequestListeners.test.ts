@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { store } from '@nimbalyst/runtime/store';
 import { activeWorkspacePathAtom } from '../../../store/atoms/openProjects';
 import { ghCliStatusAtom, sourceHostAtom } from '../../../store/atoms/pullRequests';
-import { initPullRequestListeners, loadCliStatus } from '../../../store/listeners/pullRequestListeners';
+import { initPullRequestListeners, loadCliStatus, refreshSourceHost } from '../../../store/listeners/pullRequestListeners';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -115,5 +115,22 @@ describe('pullRequestListeners source-host resolution', () => {
     store.set(activeWorkspacePathAtom, '/ws-b');
 
     expect(store.get(ghCliStatusAtom)).toBeNull();
+  });
+
+  it('refreshSourceHost re-detects and publishes for the active workspace', async () => {
+    api.prDetectRemote.mockResolvedValue({ success: true, data: { status: 'none' } });
+
+    await refreshSourceHost('/ws-a');
+
+    expect(api.prDetectRemote).toHaveBeenCalledWith('/ws-a');
+    expect(store.get(sourceHostAtom)).toEqual({ workspacePath: '/ws-a', resolution: { status: 'none' } });
+  });
+
+  it('refreshSourceHost does nothing for a workspace that is not active', async () => {
+    api.prDetectRemote.mockResolvedValue({ success: true, data: { status: 'none' } });
+
+    await refreshSourceHost('/ws-other');
+
+    expect(store.get(sourceHostAtom)).toBeNull();
   });
 });

@@ -52,7 +52,7 @@ import { InstalledExtensionsPanel } from './panels/InstalledExtensionsPanel';
 import { PrivilegedExtensionsPanel } from './panels/PrivilegedExtensionsPanel';
 import { ThemesPanel } from './panels/ThemesPanel';
 import { TrackerConfigPanel } from './panels/TrackerConfigPanel';
-import { GitHubAccountPanel } from './panels/GitHubAccountPanel';
+import { SourceHostSettingsPanel } from './panels/SourceHostSettingsPanel';
 import { ExtensionMarketplacePanel } from './panels/ExtensionMarketplacePanel';
 import { walkthroughs } from '../../walkthroughs';
 import {
@@ -1107,7 +1107,7 @@ export function SettingsView({
           return null;
         }
         return (
-          <GitHubAccountPanel
+          <SourceHostSettingsPanel
             scope={scope}
             workspacePath={workspacePath ?? undefined}
           />

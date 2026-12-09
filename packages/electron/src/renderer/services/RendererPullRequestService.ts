@@ -22,7 +22,10 @@ import type {
   ReviewThreadsResult as MainReviewThreadsResult,
 } from '../../main/services/GhApiService';
 import type { PrPermissions as MainPrPermissions } from '../../main/services/prPermissions';
-import type { RepoRef, SourceHostResolution } from '../../shared/sourceHost';
+import type { ProviderId, RepoRef, SourceHostResolution } from '../../shared/sourceHost';
+
+/** Per-project provider override stored by the main process. */
+export type SourceHostOverrideValue = { provider: ProviderId | 'none'; apiHost?: string };
 
 export type ChangeRequestRow = MainChangeRequestRow;
 export type ChangeRequestFileRow = MainChangeRequestFileRow;
@@ -66,6 +69,18 @@ export class RendererPullRequestService {
   async resolveSourceHost(workspacePath: string, opts: { probe: boolean }): Promise<SourceHostResolution> {
     const res = await requireApi().sourceHostResolve(workspacePath, opts);
     return unwrap(res, 'source-host:resolve');
+  }
+
+  /** The project's provider override, or null when detection is automatic. */
+  async getSourceHostOverride(workspacePath: string): Promise<SourceHostOverrideValue | null> {
+    const res = await requireApi().sourceHostGetOverride(workspacePath);
+    return unwrap(res, 'source-host:get-override') ?? null;
+  }
+
+  /** Save the project's provider override; null returns to automatic detection. */
+  async setSourceHostOverride(workspacePath: string, value: SourceHostOverrideValue | null): Promise<void> {
+    const res = await requireApi().sourceHostSetOverride(workspacePath, value);
+    unwrap(res, 'source-host:set-override');
   }
 
   async list(

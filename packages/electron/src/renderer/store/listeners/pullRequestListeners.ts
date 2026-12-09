@@ -56,6 +56,21 @@ export async function probeSourceHost(workspacePath: string): Promise<void> {
 }
 
 /**
+ * Re-run source-host detection (no probing) for `workspacePath` and publish it.
+ * Called after the project's provider override changes. A result for a
+ * workspace that is no longer active is dropped.
+ */
+export async function refreshSourceHost(workspacePath: string): Promise<void> {
+  try {
+    const resolution = await getPullRequestService().detectRemote(workspacePath);
+    if (!isActiveWorkspace(workspacePath)) return;
+    store.set(sourceHostAtom, { workspacePath, resolution });
+  } catch (err) {
+    console.error('[pullRequestListeners] Failed to refresh the source host', err);
+  }
+}
+
+/**
  * Fill ghCliStatusAtom for the repo the panel is showing. Called by the panel
  * when it becomes active with a resolved repo. A late result for a repo that
  * is no longer the active workspace's is dropped.

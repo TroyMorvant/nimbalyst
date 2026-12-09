@@ -1,6 +1,11 @@
 /**
- * GitHubAccountPanel — choose which `gh` CLI account the PR review feature
- * uses (issue #307). Follows the global-default + per-project-override pattern.
+ * SourceHostSettingsPanel — project settings for the source host (GitHub or
+ * GitLab) plus the `gh` CLI account the PR review feature uses (issue #307).
+ *
+ * - Project scope: choose the provider override (Automatic, GitHub, GitLab,
+ *   None) and an optional API host.
+ * - The `gh` account section renders only when the resolved provider is GitHub.
+ * - Account selection follows the global-default + per-project-override pattern.
  *
  * - User scope: pick the GLOBAL default account.
  * - Project scope: pick an OVERRIDE for this project (or fall back to default).
@@ -11,11 +16,17 @@
 
 import type { JSX } from 'react';
 import { useCallback, useEffect, useState } from 'react';
+import { useAtomValue } from 'jotai';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import type { SettingsScope } from '../SettingsView';
-import { getPullRequestService } from '../../../services/RendererPullRequestService';
+import {
+  getPullRequestService,
+  type SourceHostOverrideValue,
+} from '../../../services/RendererPullRequestService';
+import { providerUiFor, resolvedRepo, sourceHostAtom } from '../../../store/atoms/pullRequests';
+import { refreshSourceHost } from '../../../store/listeners/pullRequestListeners';
 
-interface GitHubAccountPanelProps {
+interface SourceHostSettingsPanelProps {
   scope: SettingsScope;
   workspacePath?: string;
 }
@@ -26,7 +37,7 @@ interface GhAccount {
   active: boolean;
 }
 
-export function GitHubAccountPanel({ scope, workspacePath }: GitHubAccountPanelProps): JSX.Element {
+function GhAccountSection({ scope, workspacePath }: SourceHostSettingsPanelProps): JSX.Element {
   const [accounts, setAccounts] = useState<GhAccount[]>([]);
   const [defaultAccount, setDefaultAccount] = useState<string | null>(null);
   const [override, setOverride] = useState<string | null>(null);
@@ -78,12 +89,12 @@ export function GitHubAccountPanel({ scope, workspacePath }: GitHubAccountPanelP
   const noAccounts = !loading && accounts.length === 0;
 
   return (
-    <div className="github-account-panel provider-panel flex flex-col" data-testid="github-account-panel">
-      <div className="provider-panel-header mb-5 pb-4 border-b border-[var(--nim-border)]">
-        <h3 className="provider-panel-title text-xl font-semibold leading-tight mb-1.5 text-[var(--nim-text)]">
+    <div className="source-host-gh-account flex flex-col" data-testid="github-account-panel">
+      <div className="mb-3">
+        <h4 className="text-[15px] font-semibold leading-tight mb-1.5 text-[var(--nim-text)]">
           GitHub Account
-        </h3>
-        <p className="provider-panel-description text-[13px] leading-relaxed text-[var(--nim-text-muted)]">
+        </h4>
+        <p className="text-[13px] leading-relaxed text-[var(--nim-text-muted)]">
           {isProject
             ? 'Choose which GitHub CLI account PR review uses for this project. Useful when a project belongs to a different account than your default (e.g. work vs personal).'
             : 'Choose the default GitHub CLI account PR review uses. Each project can override this from its Project settings.'}
@@ -148,6 +159,150 @@ export function GitHubAccountPanel({ scope, workspacePath }: GitHubAccountPanelP
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+type ProviderChoice = 'automatic' | 'github' | 'gitlab' | 'none';
+
+function toChoice(value: SourceHostOverrideValue | null): ProviderChoice {
+  return value ? value.provider : 'automatic';
+}
+
+export function SourceHostSettingsPanel({ scope, workspacePath }: SourceHostSettingsPanelProps): JSX.Element {
+  const info = useAtomValue(sourceHostAtom);
+  const service = getPullRequestService();
+  const isProject = scope === 'project' && !!workspacePath;
+  const providerName = providerUiFor(info, workspacePath ?? null).providerName;
+  const resolvedProvider = workspacePath ? resolvedRepo(info, workspacePath)?.provider : undefined;
+  // The user-scope default account only applies to GitHub, so it always shows.
+  const showGhAccount = !isProject || resolvedProvider === 'github';
+
+  const [loaded, setLoaded] = useState<SourceHostOverrideValue | null>(null);
+  const [choice, setChoice] = useState<ProviderChoice>('automatic');
+  const [apiHost, setApiHost] = useState('');
+  const [loading, setLoading] = useState(isProject);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isProject || !workspacePath) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    service
+      .getSourceHostOverride(workspacePath)
+      .then((value) => {
+        if (cancelled) return;
+        setLoaded(value);
+        setChoice(toChoice(value));
+        setApiHost(value?.apiHost ?? '');
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to load the provider setting');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [service, isProject, workspacePath]);
+
+  const showApiHost = choice === 'github' || choice === 'gitlab';
+  const trimmedHost = apiHost.trim();
+  const nextValue: SourceHostOverrideValue | null =
+    choice === 'automatic'
+      ? null
+      : choice === 'none'
+        ? { provider: 'none' }
+        : { provider: choice, ...(trimmedHost ? { apiHost: trimmedHost } : {}) };
+  const dirty = JSON.stringify(nextValue) !== JSON.stringify(loaded);
+
+  const handleSave = useCallback(async () => {
+    if (!workspacePath) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await service.setSourceHostOverride(workspacePath, nextValue);
+      setLoaded(nextValue);
+      await refreshSourceHost(workspacePath);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to save the provider setting');
+    } finally {
+      setSaving(false);
+    }
+  }, [service, workspacePath, nextValue]);
+
+  return (
+    <div className="source-host-settings-panel provider-panel flex flex-col" data-testid="source-host-settings-panel">
+      <div className="provider-panel-header mb-5 pb-4 border-b border-[var(--nim-border)]">
+        <h3 className="provider-panel-title text-xl font-semibold leading-tight mb-1.5 text-[var(--nim-text)]">
+          {providerName}
+        </h3>
+        <p className="provider-panel-description text-[13px] leading-relaxed text-[var(--nim-text-muted)]">
+          {isProject
+            ? 'Choose which source host this project uses for pull and merge requests, and which account is used.'
+            : 'Choose the default GitHub CLI account PR review uses. Each project can override this from its Project settings.'}
+        </p>
+      </div>
+
+      {isProject && (
+        <div className="provider-panel-section py-2 mb-4">
+          <label className="block text-[13px] font-medium text-[var(--nim-text)] mb-2" htmlFor="source-host-provider-select">
+            Provider
+          </label>
+          <select
+            id="source-host-provider-select"
+            data-testid="source-host-provider-select"
+            className="w-full max-w-sm px-2.5 py-2 text-[13px] bg-[var(--nim-bg)] border border-[var(--nim-border)] rounded-md text-[var(--nim-text)] outline-none focus:border-[var(--nim-primary)] transition-colors"
+            value={choice}
+            disabled={loading || saving}
+            onChange={(e) => setChoice(e.target.value as ProviderChoice)}
+          >
+            <option value="automatic">Automatic</option>
+            <option value="github">GitHub</option>
+            <option value="gitlab">GitLab</option>
+            <option value="none">None</option>
+          </select>
+
+          {showApiHost && (
+            <div className="mt-3">
+              <label className="block text-[13px] font-medium text-[var(--nim-text)] mb-2" htmlFor="source-host-api-host-input">
+                API host
+              </label>
+              <input
+                id="source-host-api-host-input"
+                data-testid="source-host-api-host-input"
+                type="text"
+                className="w-full max-w-sm px-2.5 py-2 text-[13px] bg-[var(--nim-bg)] border border-[var(--nim-border)] rounded-md text-[var(--nim-text)] outline-none focus:border-[var(--nim-primary)] transition-colors"
+                placeholder={choice === 'gitlab' ? 'gitlab.example.com' : 'github.example.com'}
+                value={apiHost}
+                disabled={saving}
+                onChange={(e) => setApiHost(e.target.value)}
+              />
+              <p className="text-[11px] text-[var(--nim-text-faint)] mt-1.5">
+                Leave empty to use the host of the git remote.
+              </p>
+            </div>
+          )}
+
+          <div className="mt-3 flex items-center gap-3">
+            <button
+              type="button"
+              data-testid="source-host-save"
+              className="px-3 py-1.5 text-[13px] rounded-md bg-[var(--nim-primary)] text-white disabled:opacity-50 cursor-pointer disabled:cursor-default"
+              disabled={loading || saving || !dirty}
+              onClick={() => void handleSave()}
+            >
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+            {error && <span className="text-[13px] text-[var(--nim-error)]">{error}</span>}
+          </div>
+        </div>
+      )}
+
+      {showGhAccount && <GhAccountSection scope={scope} workspacePath={workspacePath} />}
     </div>
   );
 }

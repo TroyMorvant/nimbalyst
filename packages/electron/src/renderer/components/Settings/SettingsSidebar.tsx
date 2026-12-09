@@ -13,6 +13,8 @@ import { getProviderIcon } from '@nimbalyst/runtime/ui/icons/ProviderIcons';
 import { AlphaBadge, SETTINGS_ALPHA_TOOLTIP } from '../common/AlphaBadge';
 import { TEAM_BETA_TOOLTIP } from '../common/TeamBetaNotice';
 import { developerModeAtom } from '../../store/atoms/appSettings';
+import { providerUiFor, sourceHostAtom } from '../../store/atoms/pullRequests';
+import { activeWorkspacePathAtom } from '../../store/atoms/openProjects';
 import { teamsConfiguredAtom } from '../../store/atoms/settingsDomains';
 import { dbActiveBackendAtom } from '../../store/atoms/dbMigration';
 import {
@@ -57,6 +59,9 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
 }) => {
   const developerMode = useAtomValue(developerModeAtom);
   const teamsConfigured = useAtomValue(teamsConfiguredAtom);
+  const sourceHostInfo = useAtomValue(sourceHostAtom);
+  const activeWorkspacePath = useAtomValue(activeWorkspacePathAtom);
+  const sourceHostLabel = providerUiFor(sourceHostInfo, activeWorkspacePath ?? null).providerName;
   const pgliteActive = useAtomValue(dbActiveBackendAtom) === 'pglite';
   const [extAgentProviders, setExtAgentProviders] = useState<
     Array<{ id: string; name: string; icon?: string; status: string }>
@@ -154,7 +159,7 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
                       ? routeIcon(route)
                       : route.icon ? <MaterialSymbol icon={route.icon} size={16} /> : getProviderIcon(id, { size: 16 })}
                   </span>
-                  <span className="settings-sidebar-item-name flex-1 truncate">{route.label}</span>
+                  <span className="settings-sidebar-item-name flex-1 truncate">{id === 'project-github' ? sourceHostLabel : route.label}</span>
                   {isSettingsRoute && route.source === 'builtin' && route.isAlpha && (
                     <AlphaBadge
                       size="xs"
