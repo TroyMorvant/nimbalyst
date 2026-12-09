@@ -27,6 +27,14 @@ describe('sourceHostErrorResponse', () => {
     );
   });
 
+  it('does not report a missing binary for a null exit without ENOENT (parse error, timeout)', () => {
+    const parse = new GlabApiError('Failed to parse glab ndjson line 3', {});
+    expect(sourceHostErrorResponse(parse).error).toBe('Failed to parse glab ndjson line 3: exit null');
+    const timeout = glab('', null);
+    expect(sourceHostErrorResponse(timeout).error).toBe('glab api projects/x failed: exit null');
+    expect(sourceHostErrorResponse(glab('timed out', null)).error).not.toMatch(/not installed/);
+  });
+
   it('falls back to message and stderr, or the exit code when stderr is empty', () => {
     expect(sourceHostErrorResponse(glab('boom\n')).error).toBe('glab api projects/x failed: boom');
     expect(sourceHostErrorResponse(glab('', 2)).error).toBe('glab api projects/x failed: exit 2');

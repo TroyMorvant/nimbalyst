@@ -17,7 +17,7 @@ function glabErrorResponse(error: GlabApiError): IPCResponse<never> {
   const host = error.hostname;
   // spawnGlabApi reports a missing binary as exitCode null with the spawn
   // error message ("spawn glab ENOENT") as stderr.
-  if (error.exitCode === null && (!stderr || /ENOENT/.test(stderr))) {
+  if (error.exitCode === null && /ENOENT/.test(stderr)) {
     return {
       success: false,
       error: 'glab is not installed. Install it from https://gitlab.com/gitlab-org/cli#installation.',

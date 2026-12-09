@@ -297,7 +297,9 @@ describe('PullRequestHandlers source-host routing', () => {
 
   it('registers a GitLab provider without throwing', () => {
     mocks.getDatabase.mockReturnValue({} as never);
-    expect(getProviderRegistry().getProvider('gitlab').id).toBe('gitlab');
+    const provider = getProviderRegistry().getProvider('gitlab');
+    expect(provider.id).toBe('gitlab');
+    expect(getProviderRegistry().getProvider('gitlab')).toBe(provider);
   });
 
   it('pr:list for a gitlab repo spawns glab and maps a missing binary to the install message', async () => {
