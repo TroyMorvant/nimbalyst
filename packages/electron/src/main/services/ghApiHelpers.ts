@@ -9,6 +9,8 @@ export class GhApiError extends Error {
     message: string,
     public readonly stderr: string,
     public readonly exitCode: number | null,
+    /** Host the failed call targeted; names the right host in recovery guidance. */
+    public readonly hostname?: string,
   ) {
     super(message);
     this.name = 'GhApiError';
@@ -40,13 +42,18 @@ export function getGhApiMethod(args: string[]): string {
 
 export const GH_WORKFLOW_SCOPE_REFRESH_COMMAND = 'gh auth refresh -h github.com -s workflow';
 
-export function getWorkflowScopeRecoveryMessage(stderr: string): string | null {
+
+export function getWorkflowScopeRefreshCommand(host: string): string {
+  return `gh auth refresh -h ${host} -s workflow`;
+}
+
+export function getWorkflowScopeRecoveryMessage(stderr: string, host = 'github.com'): string | null {
   const missingScope =
     /refusing to allow an OAuth App to create or update workflow .* without [`'"]?workflow[`'"]? scope/i;
   if (!missingScope.test(stderr)) return null;
   return (
     'GitHub blocked this merge because the PR changes a workflow file and the active GitHub CLI token lacks the `workflow` scope. ' +
-    `Run: ${GH_WORKFLOW_SCOPE_REFRESH_COMMAND}`
+    `Run: ${getWorkflowScopeRefreshCommand(host)}`
   );
 }
 

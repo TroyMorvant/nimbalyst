@@ -15,7 +15,7 @@ export function ghErrorResponse(error: unknown): IPCResponse<never> {
   if (!(error instanceof GhApiError)) return errorResponse(error);
 
   const stderr = error.stderr.trim();
-  const workflowScopeRecovery = getWorkflowScopeRecoveryMessage(stderr);
+  const workflowScopeRecovery = getWorkflowScopeRecoveryMessage(stderr, error.hostname);
   if (workflowScopeRecovery) {
     return { success: false, error: workflowScopeRecovery };
   }

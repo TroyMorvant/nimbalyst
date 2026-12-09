@@ -150,6 +150,16 @@ describe('getWorkflowScopeRecoveryMessage', () => {
     expect(message).toContain(GH_WORKFLOW_SCOPE_REFRESH_COMMAND);
   });
 
+  it('names the repo host in the recovery command, leaving github.com output unchanged', () => {
+    const stderr =
+      'gh: refusing to allow an OAuth App to create or update workflow `.github/workflows/ci.yml` without `workflow` scope (HTTP 403)';
+
+    expect(getWorkflowScopeRecoveryMessage(stderr, 'ghe.corp')).toContain('Run: gh auth refresh -h ghe.corp -s workflow');
+    expect(getWorkflowScopeRecoveryMessage(stderr, 'ghe.corp')).not.toContain('github.com');
+    expect(getWorkflowScopeRecoveryMessage(stderr, 'github.com')).toBe(getWorkflowScopeRecoveryMessage(stderr));
+    expect(getWorkflowScopeRecoveryMessage(stderr)).toContain(GH_WORKFLOW_SCOPE_REFRESH_COMMAND);
+  });
+
   it('ignores unrelated GitHub failures', () => {
     expect(
       getWorkflowScopeRecoveryMessage('gh: Pull Request is not mergeable (HTTP 405)'),

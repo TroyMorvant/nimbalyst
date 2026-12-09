@@ -644,6 +644,7 @@ export class GhApiService implements SourceHostProvider {
         `gh api ${endpoint} failed`,
         result.stderr,
         result.exitCode,
+        hostname,
       );
     }
     if (dur > 2000) {
