@@ -29,6 +29,7 @@ import {
   findPrOverlay,
   planPrReviewOverlayWrite,
   resolveReviewStatus,
+  reviewTrackerReferenceKey,
   shouldCreateReviewOverlay,
 } from './prOverlay';
 import {
@@ -72,7 +73,7 @@ export function usePullRequestPanel({
   const setWindowMode = useSetAtom(setWindowModeAtom);
   const navigateRequest = useAtomValue(prNavigateRequestAtom);
   const setNavigateRequest = useSetAtom(prNavigateRequestAtom);
-  const trackerReferences = usePrTrackerReferences(remote);
+  const trackerReferences = usePrTrackerReferences(reviewTrackerReferenceKey(repo));
 
   // Start/stop the background poller for this workspace's remote. It is the
   // panel's poller rather than this list's — the same scheduler also refreshes

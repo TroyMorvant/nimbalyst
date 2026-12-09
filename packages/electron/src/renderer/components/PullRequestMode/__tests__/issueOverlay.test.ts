@@ -12,6 +12,7 @@ import {
   planPrReviewOverlayWrite,
   resolveReviewStatus,
   resolveStartedStatus,
+  reviewTrackerReferenceKey,
   shouldCreateReviewOverlay,
 } from '../prOverlay';
 import { loadBuiltinTrackers } from '@nimbalyst/runtime/plugins/TrackerPlugin/models/ModelLoader';
@@ -219,5 +220,15 @@ describe('shouldCreateReviewOverlay', () => {
   it('creates the review overlay for GitHub and skips it for GitLab until GitLab overlays exist', () => {
     expect(shouldCreateReviewOverlay('github')).toBe(true);
     expect(shouldCreateReviewOverlay('gitlab')).toBe(false);
+  });
+});
+
+describe('reviewTrackerReferenceKey', () => {
+  it('keys tracker references by path for GitHub and yields none for GitLab', () => {
+    expect(reviewTrackerReferenceKey({ provider: 'github', path: 'team/app' })).toBe('team/app');
+    // Tracker items reference GitHub URLs by bare path; a GitLab project with
+    // the same path must not pick them up.
+    expect(reviewTrackerReferenceKey({ provider: 'gitlab', path: 'team/app' })).toBeNull();
+    expect(reviewTrackerReferenceKey(null)).toBeNull();
   });
 });
