@@ -30,7 +30,7 @@ import {
 } from '../../store/atoms/pullRequests';
 import { githubIssueListAtom } from '../../store/atoms/githubIssues';
 import { loadCliStatus, probeSourceHost } from '../../store/listeners/pullRequestListeners';
-import { repoRefKey } from '../../../shared/sourceHost';
+import { PROVIDER_UI, repoRefKey } from '../../../shared/sourceHost';
 import { SourceHostPanelShell, type SourceHostPanelChatHandle } from './SourceHostPanelShell';
 import { SourceHostListSwitcher } from './SourceHostListSwitcher';
 import { usePullRequestPanel } from './usePullRequestPanel';
@@ -150,7 +150,7 @@ export const PullRequestMode = forwardRef<PullRequestModeRef, PullRequestModePro
           <div className="pr-review-placeholder flex flex-1 items-center justify-center text-nim-muted text-sm">
             {unresolvedHost
               ? `Could not determine the source host for ${unresolvedHost}.`
-              : `No GitHub remote detected for ${workspaceName}.`}
+              : `No source host remote detected for ${workspaceName}.`}
           </div>
         }
       />
@@ -168,6 +168,7 @@ export const PullRequestMode = forwardRef<PullRequestModeRef, PullRequestModePro
           onChange={handleSwitchList}
           prCount={prList.length}
           issueCount={issueList.length}
+          ui={PROVIDER_UI[repo.provider]}
         />
       }
       sidebar={slots.sidebar}

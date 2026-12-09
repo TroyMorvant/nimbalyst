@@ -7,6 +7,7 @@
 import type { JSX } from 'react';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import type { GithubListKind } from '../../store/atoms/pullRequests';
+import type { ProviderUiLabels } from '../../../shared/sourceHost';
 
 interface SourceHostListSwitcherProps {
   active: GithubListKind;
@@ -14,18 +15,28 @@ interface SourceHostListSwitcherProps {
   /** Cached row counts; omitted (or zero) renders no badge. */
   prCount?: number;
   issueCount?: number;
+  /** Provider labels: the change segment reads "Pull Requests" or "Merge Requests". */
+  ui: ProviderUiLabels;
 }
 
-const SEGMENTS: { id: GithubListKind; label: string; icon: string }[] = [
-  { id: 'prs', label: 'Pull Requests', icon: 'merge' },
-  { id: 'issues', label: 'Issues', icon: 'adjust' },
-];
+/** Title-cased plural for the segment: "Pull requests" becomes "Pull Requests". */
+function titleCase(label: string): string {
+  return label.replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function segmentsFor(ui: ProviderUiLabels): { id: GithubListKind; label: string; icon: string }[] {
+  return [
+    { id: 'prs', label: titleCase(ui.changeNamePlural), icon: 'merge' },
+    { id: 'issues', label: 'Issues', icon: 'adjust' },
+  ];
+}
 
 export function SourceHostListSwitcher({
   active,
   onChange,
   prCount,
   issueCount,
+  ui,
 }: SourceHostListSwitcherProps): JSX.Element {
   const counts: Record<GithubListKind, number | undefined> = { prs: prCount, issues: issueCount };
 
@@ -33,10 +44,10 @@ export function SourceHostListSwitcher({
     <div className="github-list-switcher px-2 py-2 border-b border-nim shrink-0">
       <div
         role="tablist"
-        aria-label="GitHub list"
+        aria-label={`${ui.providerName} list`}
         className="flex gap-0.5 p-0.5 rounded-md bg-nim border border-nim"
       >
-        {SEGMENTS.map((segment) => {
+        {segmentsFor(ui).map((segment) => {
           const isActive = active === segment.id;
           const count = counts[segment.id];
           return (

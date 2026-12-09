@@ -28,7 +28,7 @@ import { getRecordStatus } from '@nimbalyst/runtime/plugins/TrackerPlugin/tracke
 import { usePrTrackerReferences, useSessionCountsByTrackerItem } from './usePrTrackerContext';
 import { SourceHostListToolbar, type SourceHostListSortOption } from './SourceHostListToolbar';
 import { matchesSourceHostListSearch } from './sourceHostListSearch';
-import type { RepoRef } from '../../../shared/sourceHost';
+import { PROVIDER_UI, type RepoRef } from '../../../shared/sourceHost';
 
 interface PullRequestListViewProps {
   workspaceId: string;
@@ -61,6 +61,9 @@ export function PullRequestListView({
 
   const [search, setSearch] = useState('');
 
+  const ui = PROVIDER_UI[repo?.provider ?? 'github'];
+  const changesLower = ui.changeNamePlural.toLowerCase();
+
   const trackerReferences = usePrTrackerReferences(repo?.path ?? null);
   const sessionCountsByItem = useSessionCountsByTrackerItem();
 
@@ -79,11 +82,11 @@ export function PullRequestListView({
       });
       setPrList(rows);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to load pull requests');
+      setError(err instanceof Error ? err.message : `Failed to load ${changesLower}`);
     } finally {
       setLoading(false);
     }
-  }, [workspaceId, repo, stateParam, awaitingMyReview, setPrList, setLoading, setError]);
+  }, [workspaceId, repo, stateParam, awaitingMyReview, setPrList, setLoading, setError, changesLower]);
 
   // Fetch on enter / filter change / poll broadcast.
   useEffect(() => {
@@ -162,13 +165,13 @@ export function PullRequestListView({
         ) : loading && prList.length === 0 ? (
           <div className="flex items-center justify-center gap-2 py-10 text-nim-muted text-sm">
             <div className="spinner w-5 h-5 border-[3px] border-nim-secondary border-t-nim-primary rounded-full animate-spin" />
-            Loading pull requests…
+            Loading {changesLower}…
           </div>
         ) : visibleRows.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-[60px] px-5 text-nim-faint gap-2">
             <MaterialSymbol icon="inbox" size={40} className="opacity-50" />
             <span className="text-sm text-center">
-              {hasActiveNarrowing ? 'No pull requests match these filters' : 'No pull requests'}
+              {hasActiveNarrowing ? `No ${changesLower} match these filters` : `No ${changesLower}`}
             </span>
             {hasActiveNarrowing && (
               <button
@@ -200,6 +203,7 @@ export function PullRequestListView({
                 onSelect={handleSelect}
                 trackerItem={items?.[0] ?? null}
                 hasSessions={hasSessions}
+                numberPrefix={ui.changeNumberPrefix}
               />
             );
           })

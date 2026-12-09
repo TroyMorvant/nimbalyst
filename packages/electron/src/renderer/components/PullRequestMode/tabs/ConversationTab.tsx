@@ -21,7 +21,7 @@ import {
   type ReviewThread,
 } from '../../../services/RendererPullRequestService';
 import { formatRelative } from '../prFormat';
-import type { RepoRef } from '../../../../shared/sourceHost';
+import { PROVIDER_UI, type RepoRef } from '../../../../shared/sourceHost';
 
 interface ConversationTabProps {
   workspaceId: string;
@@ -112,6 +112,8 @@ export function ConversationTab({
     }
   };
 
+  const changeLower = PROVIDER_UI[repo.provider].changeName.toLowerCase();
+
   return (
     <div className="pr-conversation-tab block p-4 space-y-3 overflow-y-auto flex-1 min-h-0" data-testid="pr-conversation-tab">
       {/* ---- Description (the PR body) ---- */}
@@ -119,7 +121,7 @@ export function ConversationTab({
       <div className="border border-nim rounded-md overflow-hidden">
         <div className="flex items-center gap-2 px-3 py-2 bg-nim-secondary border-b border-nim text-xs text-nim-muted">
           {pr.authorLogin && <span className="font-medium text-nim">{pr.authorLogin}</span>}
-          <span>opened this pull request</span>
+          <span>opened this {changeLower}</span>
           <span className="ml-auto">{formatRelative(pr.createdAt)}</span>
         </div>
         <div className="px-3 py-2 text-sm text-nim select-text">
@@ -167,7 +169,7 @@ export function ConversationTab({
           <textarea
             value={draftComment}
             onChange={(e) => setDraftComment(e.target.value)}
-            placeholder="Leave a comment on this pull request"
+            placeholder={`Leave a comment on this ${changeLower}`}
             rows={4}
             data-testid="pr-comment-input"
             className="nim-input w-full resize-y text-sm min-h-[96px]"

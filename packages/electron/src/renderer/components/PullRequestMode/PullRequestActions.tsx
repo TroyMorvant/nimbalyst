@@ -19,7 +19,7 @@ import {
   type MergeMethod,
 } from '../../services/RendererPullRequestService';
 import { PullRequestActionError } from './PullRequestActionError';
-import type { RepoRef } from '../../../shared/sourceHost';
+import { PROVIDER_UI, type RepoRef } from '../../../shared/sourceHost';
 
 interface PullRequestActionsProps {
   workspaceId: string;
@@ -54,6 +54,8 @@ export function PullRequestActions({
   const [editTitle, setEditTitle] = useState('');
   const [editBody, setEditBody] = useState('');
 
+  const prRef = `${PROVIDER_UI[repo.provider].changeNumberPrefix}${pr.number}`;
+
   const methodMenu = useFloatingMenu({ placement: 'bottom-end' });
   const editMenu = useFloatingMenu({ placement: 'bottom-end' });
 
@@ -84,10 +86,10 @@ export function PullRequestActions({
   const openEditor = useCallback(() => {
     methodMenu.setIsOpen(false);
     setEditMethod(editableMethods.some((m) => m === defaultMethod) ? defaultMethod : editableMethods[0] ?? 'squash');
-    setEditTitle(`${pr.title} (#${pr.number})`);
+    setEditTitle(`${pr.title} (${prRef})`);
     setEditBody(pr.body ?? '');
     editMenu.setIsOpen(true);
-  }, [methodMenu, editMenu, editableMethods, defaultMethod, pr.title, pr.number, pr.body]);
+  }, [methodMenu, editMenu, editableMethods, defaultMethod, pr.title, prRef, pr.body]);
 
   const handleApprove = useCallback(async () => {
     setBusy('approve');
@@ -159,7 +161,7 @@ export function PullRequestActions({
     ? 'Resolve conflicts before merging'
     : perms.mergeableState === 'blocked'
       ? 'Branch protection may block this merge'
-      : `Merge #${pr.number} into ${pr.baseRef}`;
+      : `Merge ${prRef} into ${pr.baseRef}`;
 
   return (
     <div className="pr-actions flex items-center gap-2" data-testid="pr-actions">
@@ -177,7 +179,7 @@ export function PullRequestActions({
           onClick={handleApprove}
           disabled={busy !== null}
           data-testid="pr-approve-button"
-          title={`Approve #${pr.number}`}
+          title={`Approve ${prRef}`}
         >
           <MaterialSymbol icon={busy === 'approve' ? 'hourglass_empty' : 'check_circle'} size={14} />
           Approve

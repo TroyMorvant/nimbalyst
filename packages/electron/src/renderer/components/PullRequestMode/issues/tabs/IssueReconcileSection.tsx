@@ -26,17 +26,19 @@ interface IssueReconcileSectionProps {
   divergentCopies: ReadonlyArray<IssueDivergentCopy>;
   /** Display key for the tracker item behind each copy, by item id. */
   labelForItem: (itemId: string) => string;
+  /** The issue's host ("GitHub", "GitLab"), named in the upstream-change lines. */
+  providerName: string;
 }
 
 /** One human-readable line per axis the reducer reported. */
-function divergenceLines(copy: IssueDivergentCopy, issue: HostedIssueRow): string[] {
+function divergenceLines(copy: IssueDivergentCopy, issue: HostedIssueRow, providerName: string): string[] {
   const lines: string[] = [];
   const { state, title, upstreamBodyChanged, addedUpstreamLabels } = copy.divergence;
   if (state) {
     lines.push(
       state.upstream === 'closed'
-        ? 'Closed on GitHub, still open locally'
-        : 'Reopened on GitHub, already closed locally',
+        ? `Closed on ${providerName}, still open locally`
+        : `Reopened on ${providerName}, already closed locally`,
     );
   }
   if (title) lines.push(`Title is now "${issue.title}" (imported as "${title.snapshot}")`);
@@ -52,11 +54,13 @@ function CopyRow({
   issue,
   copy,
   label,
+  providerName,
 }: {
   workspaceId: string;
   issue: HostedIssueRow;
   copy: IssueDivergentCopy;
   label: string;
+  providerName: string;
 }): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -115,7 +119,7 @@ function CopyRow({
       </div>
 
       <ul className="space-y-0.5 text-[11.5px] text-nim-muted">
-        {divergenceLines(copy, issue).map((line) => (
+        {divergenceLines(copy, issue, providerName).map((line) => (
           <li key={line} className="flex items-start gap-1.5">
             <MaterialSymbol icon="arrow_right" size={13} className="text-nim-faint mt-[1px] shrink-0" />
             <span className="select-text">{line}</span>
@@ -164,13 +168,14 @@ export function IssueReconcileSection({
   issue,
   divergentCopies,
   labelForItem,
+  providerName,
 }: IssueReconcileSectionProps): JSX.Element | null {
   if (divergentCopies.length === 0) return null;
 
   return (
     <IssueLocalSection
       heading="Upstream changes"
-      note="GitHub is authoritative"
+      note={`${providerName} is authoritative`}
       testId="issue-reconcile"
     >
       <div className="space-y-3">
@@ -181,6 +186,7 @@ export function IssueReconcileSection({
             issue={issue}
             copy={copy}
             label={labelForItem(copy.itemId)}
+            providerName={providerName}
           />
         ))}
       </div>

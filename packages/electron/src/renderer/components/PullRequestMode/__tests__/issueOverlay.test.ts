@@ -7,7 +7,13 @@ import {
   type IssueOverlayAction,
   type IssueOverlaySeed,
 } from '../issues/issueOverlay';
-import { PR_OVERLAY_TYPE, planPrReviewOverlayWrite, resolveReviewStatus, resolveStartedStatus } from '../prOverlay';
+import {
+  PR_OVERLAY_TYPE,
+  planPrReviewOverlayWrite,
+  resolveReviewStatus,
+  resolveStartedStatus,
+  shouldCreateReviewOverlay,
+} from '../prOverlay';
 import { loadBuiltinTrackers } from '@nimbalyst/runtime/plugins/TrackerPlugin/models/ModelLoader';
 import { globalRegistry } from '@nimbalyst/tracker-schema';
 
@@ -206,5 +212,12 @@ describe('github-issue investigate status', () => {
     } finally {
       globalRegistry.clearWorkspaceSchema(ISSUE_OVERLAY_TYPE);
     }
+  });
+});
+
+describe('shouldCreateReviewOverlay', () => {
+  it('creates the review overlay for GitHub and skips it for GitLab until GitLab overlays exist', () => {
+    expect(shouldCreateReviewOverlay('github')).toBe(true);
+    expect(shouldCreateReviewOverlay('gitlab')).toBe(false);
   });
 });

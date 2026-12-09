@@ -171,10 +171,10 @@ export function GithubIssueDetail({
             <button
               className="flex items-center gap-1 px-2 py-1 text-xs text-nim-muted hover:text-nim border border-nim rounded transition-colors"
               onClick={() => window.electronAPI?.openExternal(issueHtmlUrl(issue, repo))}
-              title={`Open on ${PROVIDER_UI[repo.provider].providerName}`}
+              title={PROVIDER_UI[repo.provider].openOnLabel}
             >
               <MaterialSymbol icon="open_in_new" size={14} />
-              GitHub
+              {PROVIDER_UI[repo.provider].providerName}
             </button>
             <button
               className="flex items-center gap-1 px-2 py-1 text-xs bg-nim-primary text-nim-on-primary hover:bg-nim-primary-hover rounded transition-colors"
@@ -191,7 +191,7 @@ export function GithubIssueDetail({
         {fetchError && (
           <div className="px-4 pt-2" data-testid="issue-detail-error">
             <PullRequestActionError
-              error={`Showing the cached copy of #${listRow.number} — loading it from GitHub failed: ${fetchError}`}
+              error={`Showing the cached copy of #${listRow.number} — loading it from ${PROVIDER_UI[repo.provider].providerName} failed: ${fetchError}`}
             />
           </div>
         )}

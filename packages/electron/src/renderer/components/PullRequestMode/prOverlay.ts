@@ -14,8 +14,19 @@ import {
   resolveKnownStatusCategory,
   resolveStatusCategory,
 } from '@nimbalyst/tracker-schema';
+import type { ProviderId } from '../../../shared/sourceHost';
 
 export const PR_OVERLAY_TYPE = 'github-pr';
+
+/**
+ * Whether a review session asks main for the change's overlay. Only GitHub
+ * has one: `pr:overlay-get-or-create` builds a github.com URL and throws for
+ * other hosts, so a GitLab review skips it and links only the tracker items
+ * already referencing the merge request.
+ */
+export function shouldCreateReviewOverlay(provider: ProviderId): boolean {
+  return provider === 'github';
+}
 
 /** Status names that mean "under review", most specific first. */
 const REVIEW_STATUS_NAMES = ['reviewing', 'inspecting', 'in-review', 'in-progress'];

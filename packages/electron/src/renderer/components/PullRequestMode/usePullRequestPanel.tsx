@@ -25,7 +25,12 @@ import {
   type ChangeRequestRow,
 } from '../../services/RendererPullRequestService';
 import { buildPrUrl } from '@nimbalyst/runtime/plugins/TrackerPlugin/prReferences';
-import { findPrOverlay, planPrReviewOverlayWrite, resolveReviewStatus } from './prOverlay';
+import {
+  findPrOverlay,
+  planPrReviewOverlayWrite,
+  resolveReviewStatus,
+  shouldCreateReviewOverlay,
+} from './prOverlay';
 import {
   dispatchCreateNewSession,
   dispatchOpenWorktreeSession,
@@ -39,7 +44,7 @@ import { PullRequestDetail } from './PullRequestDetail';
 import { buildReviewContributionDraft } from './prFormat';
 import { usePrAiContext } from './usePrAiContext';
 import { usePrTrackerContext, usePrTrackerReferences } from './usePrTrackerContext';
-import type { RepoRef } from '../../../shared/sourceHost';
+import { PROVIDER_UI, type RepoRef } from '../../../shared/sourceHost';
 
 interface PullRequestPanelOptions {
   workspacePath: string;
@@ -164,21 +169,23 @@ export function usePullRequestPanel({
    * showed "No related AI session" once you came back to it (NIM-7657).
    */
   const linkSessionsToPrTrackers = useCallback(async (sessionIds: string[], pr: ChangeRequestRow) => {
-    if (!remote || sessionIds.length === 0) return;
+    if (!remote || !repo || sessionIds.length === 0) return;
     const references = trackerReferences.get(pr.number) ?? [];
     const itemIds = new Set(references.map((item) => item.id));
-    try {
-      const write = planPrReviewOverlayWrite(findPrOverlay(references), resolveReviewStatus());
-      const overlay = await getPullRequestService().getOrCreateOverlay(workspacePath, {
-        prUrl: buildPrUrl(remote, pr.number),
-        title: pr.title,
-        ...write,
-      });
-      // The fresh overlay is not in `trackerReferences` until the tracker
-      // change lands in the store, so link it by the id we just got.
-      itemIds.add(overlay.id);
-    } catch (err) {
-      console.error('[usePullRequestPanel] Failed to get or create PR overlay', err);
+    if (shouldCreateReviewOverlay(repo.provider)) {
+      try {
+        const write = planPrReviewOverlayWrite(findPrOverlay(references), resolveReviewStatus());
+        const overlay = await getPullRequestService().getOrCreateOverlay(workspacePath, {
+          prUrl: buildPrUrl(remote, pr.number),
+          title: pr.title,
+          ...write,
+        });
+        // The fresh overlay is not in `trackerReferences` until the tracker
+        // change lands in the store, so link it by the id we just got.
+        itemIds.add(overlay.id);
+      } catch (err) {
+        console.error('[usePullRequestPanel] Failed to get or create PR overlay', err);
+      }
     }
     for (const sessionId of sessionIds) {
       for (const trackerId of itemIds) {
@@ -189,7 +196,7 @@ export function usePullRequestPanel({
           );
       }
     }
-  }, [remote, workspacePath, trackerReferences]);
+  }, [remote, repo, workspacePath, trackerReferences]);
 
   // Sessions started from this panel before it kept overlays have no link to
   // their PR. The first time a PR shows no sessions, look for one by its
@@ -280,7 +287,7 @@ export function usePullRequestPanel({
         onOpenInWorktree={handleOpenInWorktree}
       />
     ) : (
-      <PullRequestEmptyState />
+      <PullRequestEmptyState repo={repo} />
     ),
     documentContext,
     getDocumentContext,
@@ -289,16 +296,17 @@ export function usePullRequestPanel({
   };
 }
 
-function PullRequestEmptyState(): JSX.Element {
+function PullRequestEmptyState({ repo }: { repo: RepoRef | null }): JSX.Element {
+  const ui = PROVIDER_UI[repo?.provider ?? 'github'];
   return (
     <div className="pr-empty-state flex h-full items-center justify-center px-8 text-center">
       <div className="max-w-md space-y-3">
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-nim bg-nim-secondary text-nim-faint">
           <MaterialSymbol icon="merge" size={24} />
         </div>
-        <div className="text-sm font-medium text-nim">Select a pull request</div>
+        <div className="text-sm font-medium text-nim">Select a {ui.changeName.toLowerCase()}</div>
         <div className="text-sm text-nim-muted">
-          Pick a PR from the left to review its conversation, files, commits, and checks.
+          Pick {ui.changeShort === 'MR' ? 'an' : 'a'} {ui.changeShort} from the left to review its conversation, files, commits, and {ui.checksName.toLowerCase()}.
         </div>
       </div>
     </div>

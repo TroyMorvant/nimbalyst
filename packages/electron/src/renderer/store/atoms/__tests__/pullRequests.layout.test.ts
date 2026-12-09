@@ -76,6 +76,8 @@ describe('providerUiFor', () => {
 
   it('uses the resolved provider and falls back to GitHub labels otherwise', () => {
     expect(providerUiFor(resolved('gitlab'), '/ws').providerName).toBe('GitLab');
+    expect(providerUiFor(resolved('gitlab'), '/ws').changeNumberPrefix).toBe('!');
+    expect(providerUiFor(null, '/ws').changeNumberPrefix).toBe('#');
     expect(providerUiFor(resolved('github'), '/ws').providerName).toBe('GitHub');
     expect(providerUiFor(null, '/ws').providerName).toBe('GitHub');
     expect(providerUiFor(resolved('gitlab'), '/other').providerName).toBe('GitHub');

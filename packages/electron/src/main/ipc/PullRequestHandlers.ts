@@ -53,7 +53,7 @@ import { assertRepoRef, isProviderId, isValidSourceHost } from '../services/sour
 import type { SourceHostProvider } from '../services/sourceHost/SourceHostProvider';
 import { cacheRemoteKey } from '../services/sourceHost/cacheKeys';
 import {
-  buildWebUrl,
+  changeWebUrl,
   type ProviderId,
   type RepoRef,
   type SourceHostResolution,
@@ -98,9 +98,7 @@ function emitPrListUpdated(workspacePath: string, remote: string): void {
 
 /** Resolve the PR's web URL from cache, falling back to one built from the repo. */
 function resolvePrUrl(cached: ChangeRequestRow | null, repo: RepoRef, number: number): string {
-  const raw = cached?.raw as { html_url?: unknown } | undefined;
-  if (raw && typeof raw.html_url === 'string') return raw.html_url;
-  return buildWebUrl(repo, 'change', number);
+  return changeWebUrl(cached?.raw, repo, number);
 }
 
 function providerFor(repo: RepoRef): SourceHostProvider {

@@ -38,7 +38,7 @@ import { navigateToTrackerItem } from '../../trackerNavigation';
 import { collectImportedIssueCopies, findIssueDivergentCopies } from '../issueFilters';
 import { IssueLocalSection } from './IssueLocalSection';
 import { IssueReconcileSection } from './IssueReconcileSection';
-import type { RepoRef } from '../../../../../shared/sourceHost';
+import { PROVIDER_UI, type RepoRef } from '../../../../../shared/sourceHost';
 
 interface IssueAdoptionPanelProps {
   workspaceId: string;
@@ -133,7 +133,7 @@ function AdoptAction({
     <div className="space-y-2">
       <p className="text-[11.5px] leading-relaxed text-nim-muted">
         Adopting copies this issue&apos;s title, body and labels into a real tracker item that joins
-        the normal workflow. It is the only local copy of GitHub content, so keep it for work we are
+        the normal workflow. It is the only local copy of {PROVIDER_UI[repo.provider].providerName} content, so keep it for work we are
         actually going to do — triage state above needs no copy. This cannot be undone from here.
       </p>
       <div className="flex items-center gap-2">
@@ -293,7 +293,7 @@ export function IssueAdoptionPanel({
               )}
             </div>
             <div className="text-[11px] text-nim-faint">
-              This issue is tracked locally as a real item. GitHub still owns the issue itself; the
+              This issue is tracked locally as a real item. {PROVIDER_UI[repo.provider].providerName} still owns the issue itself; the
               local copy is refreshed only when you re-snapshot it.
             </div>
           </div>
@@ -312,6 +312,7 @@ export function IssueAdoptionPanel({
         issue={issue}
         divergentCopies={divergentCopies}
         labelForItem={(itemId) => itemDisplayKey(itemsById.get(itemId), itemId)}
+        providerName={PROVIDER_UI[repo.provider].providerName}
       />
     </>
   );
