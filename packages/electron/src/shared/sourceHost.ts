@@ -1,0 +1,76 @@
+// Provider-neutral source-host types and URL helpers.
+// Pure TypeScript: shared by main and renderer, so no Node or DOM imports.
+
+export type ProviderId = 'github' | 'gitlab';
+
+/** `host` is the API/web host, lowercased. `path` is the full project path, without `.git`. */
+export interface RepoRef {
+  provider: ProviderId;
+  host: string;
+  path: string;
+}
+
+/** Keys are case-insensitive on host and path and scoped by provider. */
+export function repoRefKey(ref: RepoRef): string {
+  return `${ref.provider}:${ref.host.toLowerCase()}:${ref.path.toLowerCase()}`;
+}
+
+export function knownProviderForHost(host: string): ProviderId | null {
+  switch (host.toLowerCase()) {
+    case 'github.com':
+      return 'github';
+    case 'gitlab.com':
+      return 'gitlab';
+    default:
+      return null;
+  }
+}
+
+export type SourceHostResolution =
+  | { status: 'resolved'; repo: RepoRef }
+  | { status: 'unresolved'; host: string; path: string }
+  | { status: 'none' };
+
+export type WebUrlKind = 'change' | 'issue' | 'repo';
+
+export function buildWebUrl(ref: RepoRef, kind: WebUrlKind, number?: number): string {
+  const base = `https://${ref.host}/${ref.path}`;
+  if (kind === 'repo') {
+    return base;
+  }
+  if (ref.provider === 'github') {
+    return kind === 'change' ? `${base}/pull/${number}` : `${base}/issues/${number}`;
+  }
+  return kind === 'change' ? `${base}/-/merge_requests/${number}` : `${base}/-/issues/${number}`;
+}
+
+export interface ProviderUiLabels {
+  providerName: string;
+  changeName: string;
+  changeNamePlural: string;
+  changeShort: string;
+  checksName: string;
+  cliName: 'gh' | 'glab';
+  loginCommand(host: string): string;
+}
+
+export const PROVIDER_UI: Record<ProviderId, ProviderUiLabels> = {
+  github: {
+    providerName: 'GitHub',
+    changeName: 'Pull request',
+    changeNamePlural: 'Pull requests',
+    changeShort: 'PR',
+    checksName: 'Checks',
+    cliName: 'gh',
+    loginCommand: (host) => `gh auth login --hostname ${host}`,
+  },
+  gitlab: {
+    providerName: 'GitLab',
+    changeName: 'Merge request',
+    changeNamePlural: 'Merge requests',
+    changeShort: 'MR',
+    checksName: 'Pipelines',
+    cliName: 'glab',
+    loginCommand: (host) => `glab auth login --hostname ${host}`,
+  },
+};
