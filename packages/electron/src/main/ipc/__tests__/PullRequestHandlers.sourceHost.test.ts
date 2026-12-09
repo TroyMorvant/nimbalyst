@@ -252,7 +252,7 @@ describe('PullRequestHandlers source-host routing', () => {
 
   it('pr:open-worktree links and finds the worktree by repo.path for a gitlab repo, not the cache key', async () => {
     const repo = { provider: 'gitlab', host: 'gitlab.com', path: 'group/sub/app' };
-    mocks.getDatabase.mockReturnValue({});
+    mocks.getDatabase.mockReturnValue({} as never);
     mocks.worktreeStore.findByPullRequest.mockResolvedValue(undefined);
     mocks.worktreeStore.get.mockResolvedValue(undefined);
     mocks.createWorktree.mockResolvedValue({ id: 'wt1', path: '/tmp/wt1' });
