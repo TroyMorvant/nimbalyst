@@ -22,8 +22,8 @@ import type { HostedIssueRow } from '../../../services/RendererGithubIssueServic
 import { prListAtom, prModeLayoutAtom } from '../../../store/atoms/pullRequests';
 import { getGithubIssueService } from '../../../services/RendererGithubIssueService';
 import { dispatchCreateNewSession } from '../../../store/actions/sessionHistoryActions';
-import type { GithubPanelChatHandle } from '../GithubPanelShell';
-import type { GithubPanelSlots } from '../githubPanelSlots';
+import type { SourceHostPanelChatHandle } from '../SourceHostPanelShell';
+import type { SourceHostPanelSlots } from '../sourceHostPanelSlots';
 import { GithubIssueSidebar } from './GithubIssueSidebar';
 import { GithubIssueListView } from './GithubIssueListView';
 import { GithubIssueDetail, type IssueDetailTab } from './GithubIssueDetail';
@@ -52,7 +52,7 @@ interface IssuePanelOptions {
   isActive: boolean;
   /** Whether the issues list is the one currently showing in the panel. */
   isVisible: boolean;
-  chatRef: RefObject<GithubPanelChatHandle | null>;
+  chatRef: RefObject<SourceHostPanelChatHandle | null>;
 }
 
 const DEFAULT_FILTERS: IssueFilterChip[] = ['open'];
@@ -64,7 +64,7 @@ export function useIssuePanel({
   isActive,
   isVisible,
   chatRef,
-}: IssuePanelOptions): GithubPanelSlots {
+}: IssuePanelOptions): SourceHostPanelSlots {
   // Cache rows and tracker references are keyed by the repo's project path.
   const remote = repo?.path ?? null;
   const layout = useAtomValue(prModeLayoutAtom);
@@ -78,7 +78,7 @@ export function useIssuePanel({
 
   const trackerReferences = useIssueTrackerReferences(remote);
   const trackerItems = useAtomValue(trackerItemsMapAtom);
-  const writeOverlay = useIssueOverlayWrite(workspacePath, remote);
+  const writeOverlay = useIssueOverlayWrite(workspacePath, repo);
 
   // Ask for a fresh poll on entering the list; the scheduler owns the cadence.
   useEffect(() => {
@@ -138,7 +138,7 @@ export function useIssuePanel({
   );
 
   const { documentContext, getDocumentContext } = useIssueAiContext(
-    remote,
+    repo,
     selectedIssue,
     isActive && isVisible,
     linkedPrNumbers,
@@ -149,7 +149,7 @@ export function useIssuePanel({
   const trackerContext = useIssueTrackerContext(
     remote,
     selectedIssue?.number ?? 0,
-    selectedIssue && remote ? issueHtmlUrl(selectedIssue, remote) : null,
+    selectedIssue && repo ? issueHtmlUrl(selectedIssue, repo) : null,
   );
 
   /**
@@ -190,15 +190,15 @@ export function useIssuePanel({
   );
 
   const handleStartInvestigationSession = useCallback(async () => {
-    if (!selectedIssue || !remote) return;
+    if (!selectedIssue || !repo) return;
     const sessionId = await dispatchCreateNewSession({
-      initialDraft: buildInvestigateDraft(remote, selectedIssue.number),
+      initialDraft: buildInvestigateDraft(repo, selectedIssue.number),
       launchSource: 'issue_panel',
     });
     if (!sessionId) return;
     await linkSessionToIssueTrackers(sessionId, selectedIssue);
     chatRef.current?.openSession(sessionId);
-  }, [selectedIssue, remote, linkSessionToIssueTrackers, chatRef]);
+  }, [selectedIssue, repo, linkSessionToIssueTrackers, chatRef]);
 
   return {
     sidebar: (

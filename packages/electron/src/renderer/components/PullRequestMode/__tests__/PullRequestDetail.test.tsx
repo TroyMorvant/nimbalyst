@@ -73,7 +73,7 @@ describe('PullRequestDetail review session action', () => {
   // slash command that shipped builds answer with "Unknown command". The draft
   // must stand on its own and must not lead with a slash command.
   it('builds a self-contained review draft carrying the PR url', () => {
-    const draft = buildReviewContributionDraft('nimbalyst/nimbalyst', 809);
+    const draft = buildReviewContributionDraft({ provider: 'github', host: 'github.com', path: 'nimbalyst/nimbalyst' }, 809);
 
     expect(draft).toContain('https://github.com/nimbalyst/nimbalyst/pull/809');
     expect(draft.trimStart().startsWith('/')).toBe(false);

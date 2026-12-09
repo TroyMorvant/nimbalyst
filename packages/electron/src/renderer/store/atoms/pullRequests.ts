@@ -11,7 +11,7 @@ import type {
   ChangeRequestRow,
 } from '../../services/RendererPullRequestService';
 import type { GhCliStatus } from '../../services/RendererGhCliService';
-import type { RepoRef, SourceHostResolution } from '../../../shared/sourceHost';
+import { PROVIDER_UI, type ProviderUiLabels, type RepoRef, type SourceHostResolution } from '../../../shared/sourceHost';
 
 /**
  * Latest CLI install/auth status for the active workspace's resolved repo,
@@ -44,6 +44,15 @@ export const sourceHostAtom = atom<SourceHostInfo | null>(null);
 export function resolvedRepo(info: SourceHostInfo | null, workspacePath: string): RepoRef | null {
   if (!info || info.workspacePath !== workspacePath) return null;
   return info.resolution.status === 'resolved' ? info.resolution.repo : null;
+}
+
+/**
+ * Provider labels for `workspacePath`. A workspace whose host is not resolved
+ * (unresolved, none, or not yet known) keeps today's GitHub labels.
+ */
+export function providerUiFor(info: SourceHostInfo | null, workspacePath: string | null): ProviderUiLabels {
+  const repo = workspacePath ? resolvedRepo(info, workspacePath) : null;
+  return PROVIDER_UI[repo?.provider ?? 'github'];
 }
 
 /**

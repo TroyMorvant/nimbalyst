@@ -30,7 +30,7 @@ import { IssueActivityTab } from './tabs/IssueActivityTab';
 import { IssueLocalTab } from './tabs/IssueLocalTab';
 import type { IssueOverlayWrite } from './useIssueOverlay';
 import type { IssueTrackerContext } from './useIssueTrackerContext';
-import type { RepoRef } from '../../../../shared/sourceHost';
+import { PROVIDER_UI, type RepoRef } from '../../../../shared/sourceHost';
 
 export type IssueDetailTab = 'conversation' | 'activity' | 'local';
 
@@ -170,8 +170,8 @@ export function GithubIssueDetail({
           <div className="flex items-center gap-2 shrink-0">
             <button
               className="flex items-center gap-1 px-2 py-1 text-xs text-nim-muted hover:text-nim border border-nim rounded transition-colors"
-              onClick={() => window.electronAPI?.openExternal(issueHtmlUrl(issue, remote))}
-              title="Open on GitHub"
+              onClick={() => window.electronAPI?.openExternal(issueHtmlUrl(issue, repo))}
+              title={`Open on ${PROVIDER_UI[repo.provider].providerName}`}
             >
               <MaterialSymbol icon="open_in_new" size={14} />
               GitHub

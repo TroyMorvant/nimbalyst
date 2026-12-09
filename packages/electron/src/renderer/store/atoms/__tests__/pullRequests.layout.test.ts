@@ -5,6 +5,7 @@ import { store } from '@nimbalyst/runtime/store';
 import {
   initPrModeLayout,
   prModeLayoutAtom,
+  providerUiFor,
   setPrModeLayoutAtom,
 } from '../pullRequests';
 
@@ -63,5 +64,21 @@ describe('PR mode layout persistence', () => {
         }),
       },
     );
+  });
+});
+
+describe('providerUiFor', () => {
+  const resolved = (provider: 'github' | 'gitlab') => ({
+    workspacePath: '/ws',
+    resolution: { status: 'resolved' as const, repo: { provider, host: `${provider}.corp`, path: 'o/r' } },
+  });
+
+  it('uses the resolved provider and falls back to GitHub labels otherwise', () => {
+    expect(providerUiFor(resolved('gitlab'), '/ws').providerName).toBe('GitLab');
+    expect(providerUiFor(resolved('github'), '/ws').providerName).toBe('GitHub');
+    expect(providerUiFor(null, '/ws').providerName).toBe('GitHub');
+    expect(providerUiFor(resolved('gitlab'), '/other').providerName).toBe('GitHub');
+    expect(providerUiFor({ workspacePath: '/ws', resolution: { status: 'unresolved', host: 'h', path: 'p' } }, '/ws').providerName)
+      .toBe('GitHub');
   });
 });

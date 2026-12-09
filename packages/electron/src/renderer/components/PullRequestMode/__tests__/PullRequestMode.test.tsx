@@ -102,7 +102,7 @@ vi.mock('../../AgenticCoding/ResizablePanel', () => ({
   ),
 }));
 
-vi.mock('../GhOnboardingBanner', () => ({ GhOnboardingBanner: () => null }));
+vi.mock('../CliOnboardingBanner', () => ({ CliOnboardingBanner: () => null }));
 vi.mock('../PullRequestSidebar', () => ({ PullRequestSidebar: () => null }));
 vi.mock('../PullRequestListView', () => ({ PullRequestListView: () => null }));
 vi.mock('../PullRequestDetail', () => ({

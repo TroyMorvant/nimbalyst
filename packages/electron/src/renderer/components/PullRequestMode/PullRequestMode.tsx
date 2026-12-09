@@ -3,7 +3,7 @@
  *
  * Despite the name (kept because the ContentMode is still `pr-review`, and
  * App.tsx holds this component's ref), this hosts *both* GitHub lists. It
- * mounts exactly ONE GithubPanelShell and swaps which list's slots that shell
+ * mounts exactly ONE SourceHostPanelShell and swaps which list's slots that shell
  * renders, because the shell owns the pinned ChatSidebar: giving each list its
  * own shell would tear down the live chat session every time the segmented
  * control is used, which is the opposite of the point.
@@ -31,8 +31,8 @@ import {
 import { githubIssueListAtom } from '../../store/atoms/githubIssues';
 import { loadCliStatus, probeSourceHost } from '../../store/listeners/pullRequestListeners';
 import { repoRefKey } from '../../../shared/sourceHost';
-import { GithubPanelShell, type GithubPanelChatHandle } from './GithubPanelShell';
-import { GithubListSwitcher } from './GithubListSwitcher';
+import { SourceHostPanelShell, type SourceHostPanelChatHandle } from './SourceHostPanelShell';
+import { SourceHostListSwitcher } from './SourceHostListSwitcher';
 import { usePullRequestPanel } from './usePullRequestPanel';
 import { useIssuePanel } from './issues/useIssuePanel';
 
@@ -71,7 +71,7 @@ export const PullRequestMode = forwardRef<PullRequestModeRef, PullRequestModePro
     sourceHost?.workspacePath === workspacePath && sourceHost.resolution.status === 'unresolved'
       ? sourceHost.resolution.host
       : null;
-  const chatRef = useRef<GithubPanelChatHandle>(null);
+  const chatRef = useRef<SourceHostPanelChatHandle>(null);
   const activeList = layout.activeGithubList;
 
   // Load persisted layout when the workspace becomes known / changes. Runs
@@ -141,7 +141,7 @@ export const PullRequestMode = forwardRef<PullRequestModeRef, PullRequestModePro
   // collapse state keeps reporting while there is nothing to list.
   if (!repo) {
     return (
-      <GithubPanelShell
+      <SourceHostPanelShell
         ref={chatRef}
         workspacePath={workspacePath}
         isActive={isActive}
@@ -158,12 +158,12 @@ export const PullRequestMode = forwardRef<PullRequestModeRef, PullRequestModePro
   }
 
   return (
-    <GithubPanelShell
+    <SourceHostPanelShell
       ref={chatRef}
       workspacePath={workspacePath}
       isActive={isActive}
       listHeader={
-        <GithubListSwitcher
+        <SourceHostListSwitcher
           active={activeList}
           onChange={handleSwitchList}
           prCount={prList.length}

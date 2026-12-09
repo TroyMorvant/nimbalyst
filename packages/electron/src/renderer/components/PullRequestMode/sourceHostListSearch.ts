@@ -7,7 +7,7 @@
  * login is ignored, matching how people paste GitHub handles.
  */
 
-export interface GithubSearchableRow {
+export interface SourceHostSearchableRow {
   title: string;
   number: number;
   authorLogin: string | null;
@@ -15,14 +15,14 @@ export interface GithubSearchableRow {
   labels?: ReadonlyArray<string | { name: string }>;
 }
 
-export interface ParsedGithubListSearch {
+export interface ParsedSourceHostListSearch {
   text: string;
   authors: string[];
 }
 
 const AUTHOR_TOKEN = /^author:@?(.*)$/i;
 
-export function parseGithubListSearch(search: string): ParsedGithubListSearch {
+export function parseSourceHostListSearch(search: string): ParsedSourceHostListSearch {
   const authors: string[] = [];
   const words: string[] = [];
   for (const token of search.trim().toLowerCase().split(/\s+/)) {
@@ -38,8 +38,8 @@ export function parseGithubListSearch(search: string): ParsedGithubListSearch {
   return { text: words.join(' '), authors };
 }
 
-export function matchesGithubListSearch(row: GithubSearchableRow, search: string): boolean {
-  const { text, authors } = parseGithubListSearch(search);
+export function matchesSourceHostListSearch(row: SourceHostSearchableRow, search: string): boolean {
+  const { text, authors } = parseSourceHostListSearch(search);
   const author = row.authorLogin?.toLowerCase() ?? '';
   if (authors.length > 0 && !authors.some((a) => author.includes(a))) return false;
   if (!text) return true;

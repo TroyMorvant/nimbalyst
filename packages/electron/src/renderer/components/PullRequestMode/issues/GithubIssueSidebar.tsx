@@ -19,8 +19,8 @@ import { useMemo } from 'react';
 import { useAtomValue } from 'jotai';
 import { getStatusOptions } from '@nimbalyst/runtime/plugins/TrackerPlugin/trackerRecordAccessors';
 import { githubIssueListAtom } from '../../../store/atoms/githubIssues';
-import { GithubFilterChips } from '../GithubFilterChips';
-import { collectTrackerStatusChips } from '../githubTrackerStatusChips';
+import { SourceHostFilterChips } from '../SourceHostFilterChips';
+import { collectTrackerStatusChips } from '../sourceHostTrackerStatusChips';
 import {
   STALE_UNTRIAGED_DAYS,
   type IssueAttentionChip,
@@ -109,7 +109,7 @@ export function GithubIssueSidebar({
         )}
       </div>
 
-      <GithubFilterChips
+      <SourceHostFilterChips
         heading="Upstream"
         chips={FILTER_CHIPS}
         activeIds={activeFilters}
@@ -118,7 +118,7 @@ export function GithubIssueSidebar({
       />
 
       {hasLocalState && (
-        <GithubFilterChips
+        <SourceHostFilterChips
           heading="Local"
           chips={localStatusChips.map((chip) => ({
             ...chip,
@@ -133,7 +133,7 @@ export function GithubIssueSidebar({
       )}
 
       {hasAttention && (
-        <GithubFilterChips
+        <SourceHostFilterChips
           heading="Needs attention"
           chips={attentionChips}
           activeIds={activeAttentionFilters}

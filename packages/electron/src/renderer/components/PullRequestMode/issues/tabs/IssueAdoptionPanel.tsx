@@ -32,7 +32,7 @@ import {
   getGithubIssueService,
   type HostedIssueRow,
 } from '../../../../services/RendererGithubIssueService';
-import { GithubTrackerBadge } from '../../githubTrackerBadge';
+import { SourceHostTrackerBadge } from '../../sourceHostTrackerBadge';
 import { PullRequestActionError } from '../../PullRequestActionError';
 import { navigateToTrackerItem } from '../../trackerNavigation';
 import { collectImportedIssueCopies, findIssueDivergentCopies } from '../issueFilters';
@@ -289,7 +289,7 @@ export function IssueAdoptionPanel({
                 {itemDisplayKey(adoptedRecord, adoptedId)}
               </button>
               {adoptedRecord && (
-                <GithubTrackerBadge record={adoptedRecord} compact markerClass="issue-tracker-badge" />
+                <SourceHostTrackerBadge record={adoptedRecord} compact markerClass="issue-tracker-badge" />
               )}
             </div>
             <div className="text-[11px] text-nim-faint">

@@ -15,7 +15,7 @@ import {
   setEditorContextItems,
 } from '../../stores/editorContextStore';
 
-export interface GithubPanelAiContext {
+export interface SourceHostPanelAiContext {
   documentContext: SerializableDocumentContext;
   getDocumentContext: () => Promise<SerializableDocumentContext>;
 }
@@ -24,11 +24,11 @@ export interface GithubPanelAiContext {
  * @param path  Synthetic document path, or '' while nothing should be published.
  * @param item  Identity card for the selection; null publishes nothing.
  */
-export function useGithubPanelAiContext(
+export function useSourceHostPanelAiContext(
   path: string,
   item: EditorContextItem | null,
   fileType: string,
-): GithubPanelAiContext {
+): SourceHostPanelAiContext {
   const activePathRef = useRef('');
 
   useEffect(() => {

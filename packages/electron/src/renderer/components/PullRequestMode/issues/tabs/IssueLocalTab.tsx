@@ -38,7 +38,7 @@ import { setWindowModeAtom } from '../../../../store/atoms/windowMode';
 import { dispatchOpenSessionInTab } from '../../../../store/actions/sessionHistoryActions';
 import type { HostedIssueRow } from '../../../../services/RendererGithubIssueService';
 import { compareTrackerUpdatedAtDesc } from '../../prTrackerSort';
-import { GithubTrackerBadge, trackerColorStyle } from '../../githubTrackerBadge';
+import { SourceHostTrackerBadge, trackerColorStyle } from '../../sourceHostTrackerBadge';
 import { PullRequestActionError } from '../../PullRequestActionError';
 import { formatRelative } from '../../prFormat';
 import { ISSUE_OVERLAY_TYPE, adoptedItemIdOf } from '../issueOverlay';
@@ -532,7 +532,7 @@ export function IssueLocalTab({
               >
                 {item.issueKey ?? getRecordTitle(item)}
               </button>
-              <GithubTrackerBadge record={item} compact markerClass="issue-tracker-badge" />
+              <SourceHostTrackerBadge record={item} compact markerClass="issue-tracker-badge" />
             </span>
           ))}
           {otherItems.length === 0 && (

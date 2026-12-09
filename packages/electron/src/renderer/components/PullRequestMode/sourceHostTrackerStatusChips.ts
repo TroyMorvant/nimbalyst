@@ -17,7 +17,7 @@ import {
   getRecordStatus,
   getStatusOptions,
 } from '@nimbalyst/runtime/plugins/TrackerPlugin/trackerRecordAccessors';
-import { FALLBACK_TRACKER_COLOR, type TrackerStatusOption } from './githubTrackerBadge';
+import { FALLBACK_TRACKER_COLOR, type TrackerStatusOption } from './sourceHostTrackerBadge';
 
 export interface TrackerStatusChipData {
   value: string;

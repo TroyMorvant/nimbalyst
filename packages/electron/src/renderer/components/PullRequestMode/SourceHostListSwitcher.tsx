@@ -1,5 +1,5 @@
 /**
- * GithubListSwitcher — the PRs / Issues segmented control above the panel's
+ * SourceHostListSwitcher — the PRs / Issues segmented control above the panel's
  * filter sidebar. Switching only flips `activeGithubList`; each list keeps its
  * own selection in the layout, so coming back restores what was open.
  */
@@ -8,7 +8,7 @@ import type { JSX } from 'react';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import type { GithubListKind } from '../../store/atoms/pullRequests';
 
-interface GithubListSwitcherProps {
+interface SourceHostListSwitcherProps {
   active: GithubListKind;
   onChange: (kind: GithubListKind) => void;
   /** Cached row counts; omitted (or zero) renders no badge. */
@@ -21,12 +21,12 @@ const SEGMENTS: { id: GithubListKind; label: string; icon: string }[] = [
   { id: 'issues', label: 'Issues', icon: 'adjust' },
 ];
 
-export function GithubListSwitcher({
+export function SourceHostListSwitcher({
   active,
   onChange,
   prCount,
   issueCount,
-}: GithubListSwitcherProps): JSX.Element {
+}: SourceHostListSwitcherProps): JSX.Element {
   const counts: Record<GithubListKind, number | undefined> = { prs: prCount, issues: issueCount };
 
   return (

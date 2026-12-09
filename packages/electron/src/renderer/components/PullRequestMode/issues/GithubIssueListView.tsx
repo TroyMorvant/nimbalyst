@@ -25,7 +25,7 @@ import {
 } from '../../../store/atoms/pullRequests';
 import { getGithubIssueService } from '../../../services/RendererGithubIssueService';
 import { getRecordStatus } from '@nimbalyst/runtime/plugins/TrackerPlugin/trackerRecordAccessors';
-import { GithubListToolbar, type GithubListSortOption } from '../GithubListToolbar';
+import { SourceHostListToolbar, type SourceHostListSortOption } from '../SourceHostListToolbar';
 import { useSessionCountsByTrackerItem } from '../usePrTrackerContext';
 import { GithubIssueRow } from './GithubIssueRow';
 import { issueHtmlUrl } from './issueFormat';
@@ -56,7 +56,7 @@ interface GithubIssueListViewProps {
   linkedPrsByIssue: ReadonlyMap<number, ReadonlyArray<number>>;
 }
 
-const SORT_OPTIONS: GithubListSortOption<PrSortKey>[] = [
+const SORT_OPTIONS: SourceHostListSortOption<PrSortKey>[] = [
   { id: 'updated', label: 'Last activity' },
   { id: 'created', label: 'Created' },
   { id: 'number', label: 'Number' },
@@ -184,7 +184,7 @@ export function GithubIssueListView({
 
   return (
     <div className="issue-list flex flex-col h-full w-full overflow-hidden" data-testid="issue-list">
-      <GithubListToolbar
+      <SourceHostListToolbar
         search={search}
         onSearchChange={setSearch}
         searchPlaceholder="Search title, number, label, or author:login"
@@ -241,7 +241,7 @@ export function GithubIssueListView({
                 selected={issue.id === selectedIssueItemId}
                 onSelect={handleSelect}
                 overlay={
-                  remote && items ? findIssueOverlay(items, issueHtmlUrl(issue, remote)) : null
+                  repo && items ? findIssueOverlay(items, issueHtmlUrl(issue, repo)) : null
                 }
                 hasSessions={items?.some(
                   (item) =>

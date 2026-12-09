@@ -5,7 +5,7 @@
  * per-PR tracker/session context, and the review-session and worktree actions.
  *
  * Returns the panel slots; layout geometry and the chat rail belong to
- * GithubPanelShell, and the mode component only chooses which list's slots to
+ * SourceHostPanelShell, and the mode component only chooses which list's slots to
  * hand it.
  */
 
@@ -31,8 +31,8 @@ import {
   dispatchOpenWorktreeSession,
 } from '../../store/actions/sessionHistoryActions';
 import { setWindowModeAtom } from '../../store/atoms/windowMode';
-import type { GithubPanelChatHandle } from './GithubPanelShell';
-import type { GithubPanelSlots } from './githubPanelSlots';
+import type { SourceHostPanelChatHandle } from './SourceHostPanelShell';
+import type { SourceHostPanelSlots } from './sourceHostPanelSlots';
 import { PullRequestSidebar } from './PullRequestSidebar';
 import { PullRequestListView } from './PullRequestListView';
 import { PullRequestDetail } from './PullRequestDetail';
@@ -49,7 +49,7 @@ interface PullRequestPanelOptions {
   isActive: boolean;
   /** Whether the PR list is the one currently showing in the panel. */
   isVisible: boolean;
-  chatRef: RefObject<GithubPanelChatHandle | null>;
+  chatRef: RefObject<SourceHostPanelChatHandle | null>;
 }
 
 export function usePullRequestPanel({
@@ -58,7 +58,7 @@ export function usePullRequestPanel({
   isActive,
   isVisible,
   chatRef,
-}: PullRequestPanelOptions): GithubPanelSlots {
+}: PullRequestPanelOptions): SourceHostPanelSlots {
   // Cache rows, tracker references and navigate requests are keyed by path.
   const remote = repo?.path ?? null;
   const layout = useAtomValue(prModeLayoutAtom);
@@ -141,7 +141,7 @@ export function usePullRequestPanel({
       ? prList.find((pr) => pr.id === layout.selectedItemId) ?? null
       : null;
   const { documentContext, getDocumentContext } = usePrAiContext(
-    remote,
+    repo,
     selectedPr,
     isActive && isVisible,
   );
@@ -215,15 +215,15 @@ export function usePullRequestPanel({
   }, [chatRef]);
 
   const handleStartReviewSession = useCallback(async () => {
-    if (!selectedPr || !remote) return;
+    if (!selectedPr || !repo) return;
     const sessionId = await dispatchCreateNewSession({
-      initialDraft: buildReviewContributionDraft(remote, selectedPr.number),
+      initialDraft: buildReviewContributionDraft(repo, selectedPr.number),
       launchSource: 'pull_request_panel',
     });
     if (!sessionId) return;
     await linkSessionsToPrTrackers([sessionId], selectedPr);
     chatRef.current?.openSession(sessionId);
-  }, [selectedPr, remote, linkSessionsToPrTrackers, chatRef]);
+  }, [selectedPr, repo, linkSessionsToPrTrackers, chatRef]);
 
   // Create (or reuse) a worktree on the PR's head branch (the branch being
   // merged), then jump to Agent mode with that worktree selected so the dev

@@ -15,8 +15,8 @@ import { useMemo } from 'react';
 import { useAtomValue } from 'jotai';
 import { prListAtom, type PrFilterChip } from '../../store/atoms/pullRequests';
 import { usePrTrackerReferences } from './usePrTrackerContext';
-import { collectTrackerStatusChips } from './githubTrackerStatusChips';
-import { GithubFilterChips } from './GithubFilterChips';
+import { collectTrackerStatusChips } from './sourceHostTrackerStatusChips';
+import { SourceHostFilterChips } from './SourceHostFilterChips';
 
 interface PullRequestSidebarProps {
   remote: string | null;
@@ -73,7 +73,7 @@ export function PullRequestSidebar({
         )}
       </div>
 
-      <GithubFilterChips
+      <SourceHostFilterChips
         heading="Filters"
         chips={FILTER_CHIPS}
         activeIds={activeFilters}
@@ -82,7 +82,7 @@ export function PullRequestSidebar({
       />
 
       {trackerStatusChips.length > 0 && (
-        <GithubFilterChips
+        <SourceHostFilterChips
           heading="Review Status"
           chips={trackerStatusChips.map((chip) => ({ ...chip, id: chip.value }))}
           activeIds={activeTrackerStatusFilters}

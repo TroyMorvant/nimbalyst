@@ -4,6 +4,7 @@
 
 import type { CSSProperties } from 'react';
 import type { EditorContextItem } from '@nimbalyst/runtime';
+import { buildWebUrl, PROVIDER_UI, type RepoRef } from '../../../../shared/sourceHost';
 import type { HostedIssueRow } from '../../../services/RendererGithubIssueService';
 
 /**
@@ -23,8 +24,8 @@ export function githubLabelStyle(color: string | null): CSSProperties {
 }
 
 /** Draft used when starting an agent session from an issue. */
-export function buildInvestigateDraft(remote: string, issueNumber: number): string {
-  return `/investigate https://github.com/${remote}/issues/${issueNumber}`;
+export function buildInvestigateDraft(repo: RepoRef, issueNumber: number): string {
+  return `/investigate ${buildWebUrl(repo, 'issue', issueNumber)}`;
 }
 
 /** Synthetic document path used to scope the selected issue to its chat pane. */
@@ -32,8 +33,8 @@ export function issueContextPath(remote: string, issueNumber: number): string {
   return `issue://${remote}/${issueNumber}`;
 }
 
-export function issueHtmlUrl(issue: HostedIssueRow, remote: string): string {
-  return issue.htmlUrl || `https://github.com/${remote}/issues/${issue.number}`;
+export function issueHtmlUrl(issue: HostedIssueRow, repo: RepoRef): string {
+  return issue.htmlUrl || buildWebUrl(repo, 'issue', issue.number);
 }
 
 /** Upstream state as one human phrase ("closed as not planned"). */
@@ -59,7 +60,7 @@ export function excerptBody(body: string | null, limit = BODY_EXCERPT_CHARS): st
 
 /** Compact, bounded identity card sent with each prompt while an issue is selected. */
 export function buildIssueContextItem(
-  remote: string,
+  repo: RepoRef,
   issue: HostedIssueRow,
   linkedPrNumbers: ReadonlyArray<number> = [],
 ): EditorContextItem {
@@ -75,14 +76,14 @@ export function buildIssueContextItem(
     icon: 'adjust',
     label: `Issue #${issue.number}`,
     description: [
-      `GitHub issue: #${issue.number} ${issue.title}`,
-      `Remote: ${remote}`,
+      `${PROVIDER_UI[repo.provider].providerName} issue: #${issue.number} ${issue.title}`,
+      `Remote: ${repo.path}`,
       `State: ${issueStateLabel(issue)}`,
       `Author: ${issue.authorLogin ?? 'unknown'}`,
       `Assignees: ${assignees}`,
       `Labels: ${labels}`,
       `Milestone: ${issue.milestone?.title ?? 'none'}`,
-      `URL: ${issueHtmlUrl(issue, remote)}`,
+      `URL: ${issueHtmlUrl(issue, repo)}`,
       `Opened: ${new Date(issue.createdAt).toISOString()}`,
       `Updated: ${new Date(issue.updatedAt).toISOString()}`,
       `Comments: ${issue.commentsCount}`,

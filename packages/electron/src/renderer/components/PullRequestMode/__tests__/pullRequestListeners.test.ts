@@ -105,4 +105,15 @@ describe('pullRequestListeners source-host resolution', () => {
     await late;
     expect(store.get(ghCliStatusAtom)).toBeNull();
   });
+
+  it('clears the cached CLI status when the active workspace changes, so another project never shows it', async () => {
+    api.prDetectRemote.mockResolvedValue({ success: true, data: { status: 'none' } });
+    dispose = initPullRequestListeners();
+    await vi.waitFor(() => expect(api.prDetectRemote).toHaveBeenCalledWith('/ws-a'));
+
+    store.set(ghCliStatusAtom, { installed: true, authed: false, host: 'github.com' });
+    store.set(activeWorkspacePathAtom, '/ws-b');
+
+    expect(store.get(ghCliStatusAtom)).toBeNull();
+  });
 });

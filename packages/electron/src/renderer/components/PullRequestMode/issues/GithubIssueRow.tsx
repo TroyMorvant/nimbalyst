@@ -15,7 +15,7 @@ import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import type { TrackerRecord } from '@nimbalyst/runtime/core/TrackerRecord';
 import type { HostedIssueRow } from '../../../services/RendererGithubIssueService';
 import { formatRelative } from '../prFormat';
-import { GithubTrackerBadge } from '../githubTrackerBadge';
+import { SourceHostTrackerBadge } from '../sourceHostTrackerBadge';
 import { githubLabelStyle } from './issueFormat';
 
 interface GithubIssueRowProps {
@@ -95,7 +95,7 @@ export function GithubIssueRow({
                 title="Has linked sessions"
               />
             )}
-            {overlay && <GithubTrackerBadge record={overlay} compact markerClass="issue-tracker-badge" />}
+            {overlay && <SourceHostTrackerBadge record={overlay} compact markerClass="issue-tracker-badge" />}
             {issue.commentsCount > 0 && (
               <span className="flex items-center gap-0.5" title={`${issue.commentsCount} comments`}>
                 <MaterialSymbol icon="chat_bubble" size={12} />

@@ -26,8 +26,8 @@ import { getPullRequestService } from '../../services/RendererPullRequestService
 import { PullRequestRow } from './PullRequestRow';
 import { getRecordStatus } from '@nimbalyst/runtime/plugins/TrackerPlugin/trackerRecordAccessors';
 import { usePrTrackerReferences, useSessionCountsByTrackerItem } from './usePrTrackerContext';
-import { GithubListToolbar, type GithubListSortOption } from './GithubListToolbar';
-import { matchesGithubListSearch } from './githubListSearch';
+import { SourceHostListToolbar, type SourceHostListSortOption } from './SourceHostListToolbar';
+import { matchesSourceHostListSearch } from './sourceHostListSearch';
 import type { RepoRef } from '../../../shared/sourceHost';
 
 interface PullRequestListViewProps {
@@ -36,7 +36,7 @@ interface PullRequestListViewProps {
   isActive: boolean;
 }
 
-const SORT_OPTIONS: GithubListSortOption<PrSortKey>[] = [
+const SORT_OPTIONS: SourceHostListSortOption<PrSortKey>[] = [
   { id: 'updated', label: 'Last activity' },
   { id: 'created', label: 'Created' },
   { id: 'number', label: 'Number' },
@@ -113,7 +113,7 @@ export function PullRequestListView({
       });
     }
     if (search.trim()) {
-      rows = rows.filter((r) => matchesGithubListSearch(r, search));
+      rows = rows.filter((r) => matchesSourceHostListSearch(r, search));
     }
     rows.sort((a, b) => {
       if (sortKey === 'number') return b.number - a.number;
@@ -134,7 +134,7 @@ export function PullRequestListView({
 
   return (
     <div className="pr-list flex flex-col h-full w-full overflow-hidden" data-testid="pr-list">
-      <GithubListToolbar
+      <SourceHostListToolbar
         search={search}
         onSearchChange={setSearch}
         searchPlaceholder="Search title, number, label, or author:login"

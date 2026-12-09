@@ -11,7 +11,7 @@
 import type { ReactNode } from 'react';
 import type { SerializableDocumentContext } from '../../hooks/useDocumentContext';
 
-export interface GithubPanelSlots {
+export interface SourceHostPanelSlots {
   /** Filter sidebar for this list. */
   sidebar: ReactNode;
   /** The list itself. */

@@ -8,9 +8,9 @@ import React, { createRef } from 'react';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatSidebar, type ChatSidebarRef } from '../ChatSidebar';
-import { GithubPanelShell } from '../../PullRequestMode/GithubPanelShell';
+import { SourceHostPanelShell } from '../../PullRequestMode/SourceHostPanelShell';
 
-vi.mock('../../PullRequestMode/GhOnboardingBanner', () => ({ GhOnboardingBanner: () => null }));
+vi.mock('../../PullRequestMode/CliOnboardingBanner', () => ({ CliOnboardingBanner: () => null }));
 vi.mock('../../../store/atoms/pullRequests', async () => {
   const { atom } = await import('jotai');
   return {
@@ -138,7 +138,7 @@ describe('ChatSidebar loadSession vs auto-init', () => {
 
   it('keeps unmatched GitHub selections empty and follows late matches across PRs and issues', async () => {
     const panel = (selectionKey: string | null, ids: string[] = []) => (
-      <GithubPanelShell workspacePath="/workspace" isActive selectionKey={selectionKey}
+      <SourceHostPanelShell workspacePath="/workspace" isActive selectionKey={selectionKey}
         selectionSessions={ids.map(id => ({ id }))} />
     );
     const view = render(panel('pr-1'));

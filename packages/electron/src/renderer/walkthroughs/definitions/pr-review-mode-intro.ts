@@ -2,14 +2,15 @@
  * PR Review Mode Introduction
  *
  * Introduces the Pull Requests mode by pointing at its navigation-gutter
- * button. Only eligible when the active project has a GitHub remote (the
+ * button. Only eligible when the active project has a source-host remote (the
  * button is rendered), mirroring the gutter's own visibility gating.
  */
 
 import type { WalkthroughDefinition } from '../types';
 import { getHelpContent } from '../../help';
 
-const prReviewHelp = getHelpContent('pr-review-mode-button')!;
+// Read per access: the entry names the active workspace's provider.
+const prReviewHelp = () => getHelpContent('pr-review-mode-button')!;
 
 export const prReviewModeIntro: WalkthroughDefinition = {
   id: 'pr-review-mode-intro',
@@ -26,9 +27,9 @@ export const prReviewModeIntro: WalkthroughDefinition = {
     {
       id: 'pr-review-mode',
       target: { testId: 'pr-review-mode-button' },
-      title: prReviewHelp.title,
-      body: prReviewHelp.body,
-      shortcut: prReviewHelp.shortcut,
+      get title() { return prReviewHelp().title; },
+      get body() { return prReviewHelp().body; },
+      shortcut: prReviewHelp().shortcut,
       placement: 'right',
     },
   ],

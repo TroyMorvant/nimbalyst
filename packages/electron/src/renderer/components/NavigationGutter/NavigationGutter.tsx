@@ -51,7 +51,7 @@ import {
   sortBySavedOrder,
   canHideGutterItem,
 } from './navGutterItems';
-import { sourceHostAtom } from '../../store/atoms/pullRequests';
+import { providerUiFor, sourceHostAtom } from '../../store/atoms/pullRequests';
 import { AgentSessionsPopover } from './AgentSessionsPopover';
 
 export type NavigationMode = 'planning' | 'coding';
@@ -197,6 +197,7 @@ export const NavigationGutter: React.FC<NavigationGutterProps> = ({
   const sourceHost = useAtomValue(sourceHostAtom);
   const info = workspacePath && sourceHost?.workspacePath === workspacePath ? sourceHost : null;
   const hasPrRemote = developerMode && !!info && info.resolution.status !== 'none';
+  const sourceHostLabel = providerUiFor(info, workspacePath ?? null).providerName;
 
   // Check if mobile sync is configured for this workspace
   const syncEnabled = useAtomValue(syncEnabledAtom);
@@ -389,10 +390,10 @@ export const NavigationGutter: React.FC<NavigationGutterProps> = ({
       }),
     },
     ...(hasPrRemote ? [{
-      id: 'pr-review', section: 'modes' as GutterSection, icon: 'merge', label: 'GitHub', hideable: true,
+      id: 'pr-review', section: 'modes' as GutterSection, icon: 'merge', label: sourceHostLabel, hideable: true,
       render: () => renderModeButton({
         icon: 'merge',
-        label: `GitHub (${getShortcutDisplay(KeyboardShortcuts.view.prReviewMode)})`,
+        label: `${sourceHostLabel} (${getShortcutDisplay(KeyboardShortcuts.view.prReviewMode)})`,
         contentMode: 'pr-review', testId: 'pr-review-mode-button',
       }),
     }] : []),

@@ -1,5 +1,5 @@
 /**
- * GithubFilterChips — a labelled group of toggle chips, shared by the GitHub
+ * SourceHostFilterChips — a labelled group of toggle chips, shared by the GitHub
  * panel's filter sidebars so the PR and issue lists stay visually identical.
  *
  * The chip vocabulary belongs to each list; this only renders and toggles.
@@ -9,9 +9,9 @@
 
 import type { JSX } from 'react';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
-import { trackerColorStyle } from './githubTrackerBadge';
+import { trackerColorStyle } from './sourceHostTrackerBadge';
 
-export interface GithubFilterChip<TId extends string = string> {
+export interface SourceHostFilterChip<TId extends string = string> {
   id: TId;
   label: string;
   icon?: string;
@@ -21,9 +21,9 @@ export interface GithubFilterChip<TId extends string = string> {
   color?: string;
 }
 
-interface GithubFilterChipsProps<TId extends string> {
+interface SourceHostFilterChipsProps<TId extends string> {
   heading: string;
-  chips: ReadonlyArray<GithubFilterChip<TId>>;
+  chips: ReadonlyArray<SourceHostFilterChip<TId>>;
   activeIds: ReadonlyArray<TId>;
   onToggle: (id: TId) => void;
   /** Prefix for each chip's `data-testid` (`${prefix}-${chip.id}`). */
@@ -32,14 +32,14 @@ interface GithubFilterChipsProps<TId extends string> {
   groupTestId?: string;
 }
 
-export function GithubFilterChips<TId extends string>({
+export function SourceHostFilterChips<TId extends string>({
   heading,
   chips,
   activeIds,
   onToggle,
   testIdPrefix,
   groupTestId,
-}: GithubFilterChipsProps<TId>): JSX.Element {
+}: SourceHostFilterChipsProps<TId>): JSX.Element {
   return (
     <div className="github-filter-chips px-2 pt-2 pb-1" data-testid={groupTestId}>
       <div className="text-[10px] font-semibold text-nim-faint uppercase tracking-wider px-1 mb-1.5">

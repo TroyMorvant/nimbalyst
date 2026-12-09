@@ -1,5 +1,5 @@
 /**
- * GithubListToolbar — search + sort + refresh row above the GitHub panel's
+ * SourceHostListToolbar — search + sort + refresh row above the GitHub panel's
  * lists. Shared by the PR and issue lists; the sort vocabulary is supplied by
  * the caller so each list can offer its own keys.
  */
@@ -8,16 +8,16 @@ import type { JSX } from 'react';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import { FloatingPortal, useFloatingMenu } from '../../hooks/useFloatingMenu';
 
-export interface GithubListSortOption<TKey extends string> {
+export interface SourceHostListSortOption<TKey extends string> {
   id: TKey;
   label: string;
 }
 
-interface GithubListToolbarProps<TKey extends string> {
+interface SourceHostListToolbarProps<TKey extends string> {
   search: string;
   onSearchChange: (value: string) => void;
   searchPlaceholder: string;
-  sortOptions: ReadonlyArray<GithubListSortOption<TKey>>;
+  sortOptions: ReadonlyArray<SourceHostListSortOption<TKey>>;
   sortKey: TKey;
   onSortChange: (key: TKey) => void;
   onRefresh: () => void;
@@ -26,7 +26,7 @@ interface GithubListToolbarProps<TKey extends string> {
   testIdPrefix: string;
 }
 
-export function GithubListToolbar<TKey extends string>({
+export function SourceHostListToolbar<TKey extends string>({
   search,
   onSearchChange,
   searchPlaceholder,
@@ -36,7 +36,7 @@ export function GithubListToolbar<TKey extends string>({
   onRefresh,
   loading,
   testIdPrefix,
-}: GithubListToolbarProps<TKey>): JSX.Element {
+}: SourceHostListToolbarProps<TKey>): JSX.Element {
   const sortMenu = useFloatingMenu({ placement: 'bottom-end' });
   const activeSortLabel = sortOptions.find((o) => o.id === sortKey)?.label ?? sortOptions[0]?.label;
 

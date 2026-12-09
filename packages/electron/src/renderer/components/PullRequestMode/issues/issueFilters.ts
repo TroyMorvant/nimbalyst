@@ -17,7 +17,7 @@ import {
   type GithubIssueLocalSnapshot,
 } from '../../../services/githubIssueDivergence';
 import type { PrSortKey } from '../../../store/atoms/pullRequests';
-import { matchesGithubListSearch } from '../githubListSearch';
+import { matchesSourceHostListSearch } from '../sourceHostListSearch';
 
 export type IssueFilterChip =
   | 'open'
@@ -361,7 +361,7 @@ export function selectVisibleIssues({
   }
 
   if (search.trim()) {
-    rows = rows.filter((r) => matchesGithubListSearch(r, search));
+    rows = rows.filter((r) => matchesSourceHostListSearch(r, search));
   }
 
   rows.sort((a, b) => {

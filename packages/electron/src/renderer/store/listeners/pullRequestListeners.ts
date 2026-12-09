@@ -9,7 +9,7 @@
  *   * resolve the active workspace's source host without probing any CLI ->
  *     sourceHostAtom, re-running when the multi-project rail switches the
  *     active workspace
- *   * `pr:gh-status-changed` -> ghCliStatusAtom
+ *   * `pr:gh-status-changed` -> ghCliStatusAtom (cleared on a workspace switch)
  *   * `pr:list-updated` broadcast -> prListUpdatedAtom (request bump the list
  *     view reacts to)
  *
@@ -127,6 +127,9 @@ export function initPullRequestListeners(): () => void {
   void detectSourceHostFor(store.get(activeWorkspacePathAtom));
   const unsubscribeActivePath = store.sub(activeWorkspacePathAtom, () => {
     if (disposed) return;
+    // The cached CLI status belongs to the previous workspace's host. The panel
+    // refills it for the new repo when it is active.
+    store.set(ghCliStatusAtom, null);
     void detectSourceHostFor(store.get(activeWorkspacePathAtom));
   });
   cleanups.push(unsubscribeActivePath);
