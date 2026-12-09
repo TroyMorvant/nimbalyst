@@ -113,6 +113,25 @@ describe('PullRequestHandlers source-host routing', () => {
     );
   });
 
+  it('source-host:resolve with refresh: true re-probes a host whose failed probe is cached', async () => {
+    mocks.spawn.mockImplementation(() => fakeChild(1));
+    const first = await invoke('source-host:resolve', '/ws', { probe: true });
+    expect(first.data).toEqual({ status: 'unresolved', host: 'git.corp', path: 'team/app' });
+    const spawnsAfterFirst = mocks.spawn.mock.calls.length;
+    expect(spawnsAfterFirst).toBeGreaterThan(0);
+
+    mocks.spawn.mockImplementation(() => fakeChild(0));
+    const cached = await invoke('source-host:resolve', '/ws', { probe: true });
+    expect(cached.data).toEqual({ status: 'unresolved', host: 'git.corp', path: 'team/app' });
+    expect(mocks.spawn.mock.calls.length).toBe(spawnsAfterFirst);
+
+    const refreshed = await invoke('source-host:resolve', '/ws', { probe: true, refresh: true });
+    expect(refreshed.data).toEqual({
+      status: 'resolved',
+      repo: { provider: 'github', host: 'git.corp', path: 'team/app' },
+    });
+  });
+
   it('source-host:resolve with probe: false does not spawn', async () => {
     const res = await invoke('source-host:resolve', '/ws', { probe: false });
     expect(res.data).toEqual({ status: 'unresolved', host: 'git.corp', path: 'team/app' });

@@ -271,13 +271,16 @@ export function registerPullRequestHandlers(): void {
     async (
       _event,
       workspacePath: string,
-      opts?: { probe?: boolean },
+      opts?: { probe?: boolean; refresh?: boolean },
     ): Promise<IPCResponse<SourceHostResolution>> => {
       if (!workspacePath) {
         return { success: false, error: 'workspacePath required' };
       }
       try {
-        const data = await getProviderRegistry().resolve(workspacePath, { probe: opts?.probe === true });
+        const data = await getProviderRegistry().resolve(workspacePath, {
+          probe: opts?.probe === true,
+          refresh: opts?.refresh === true,
+        });
         return { success: true, data };
       } catch (error: unknown) {
         logger.error('source-host:resolve failed', error);

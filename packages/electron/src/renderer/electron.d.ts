@@ -1810,7 +1810,7 @@ interface ElectronAPI {
   }>;
   sourceHostResolve: (
     workspacePath: string,
-    opts: { probe: boolean },
+    opts: { probe: boolean; refresh?: boolean },
   ) => Promise<{ success: boolean; error?: string; data?: SourceHostResolutionResult }>;
   sourceHostGetOverride: (
     workspacePath: string,

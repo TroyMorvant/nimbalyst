@@ -107,7 +107,7 @@ export function CliOnboardingBanner({
         .
       </div>
     );
-    recheck = () => probeSourceHost(workspacePath);
+    recheck = () => probeSourceHost(workspacePath, { refresh: true });
   } else if (resolution.status === 'resolved') {
     if (!status || (status.installed && status.authed)) return null;
     const { repo } = resolution;

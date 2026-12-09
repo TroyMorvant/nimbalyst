@@ -65,6 +65,21 @@ describe('ProviderRegistry.resolve', () => {
     expect(gitlabProbe).toHaveBeenCalledTimes(2);
   });
 
+  it('refresh: true re-runs the probe for a host whose negative result is cached', async () => {
+    const { registry, githubProbe, gitlabProbe } = makeRegistry({});
+    expect(await registry.resolve('/ws', { probe: true })).toMatchObject({ status: 'unresolved' });
+    expect(githubProbe).toHaveBeenCalledTimes(1);
+
+    // The user logs in, then presses Recheck.
+    githubProbe.mockResolvedValue(true);
+    expect(await registry.resolve('/ws', { probe: true, refresh: true })).toEqual({
+      status: 'resolved',
+      repo: { provider: 'github', host: 'git.corp', path: 'team/app' },
+    });
+    expect(githubProbe).toHaveBeenCalledTimes(2);
+    expect(gitlabProbe).toHaveBeenCalledTimes(2);
+  });
+
   it('clearProbeCache() with no argument clears every host', async () => {
     const { registry, githubProbe } = makeRegistry({});
     await registry.resolve('/ws', { probe: true });

@@ -1631,7 +1631,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // PR review panel — GitHub API via `gh api` (Phase C of issue #307)
   prDetectRemote: (workspacePath: string) =>
     ipcRenderer.invoke('pr:detect-remote', workspacePath),
-  sourceHostResolve: (workspacePath: string, opts: { probe: boolean }) =>
+  sourceHostResolve: (workspacePath: string, opts: { probe: boolean; refresh?: boolean }) =>
     ipcRenderer.invoke('source-host:resolve', workspacePath, opts),
   sourceHostGetOverride: (workspacePath: string) =>
     ipcRenderer.invoke('source-host:get-override', workspacePath),

@@ -65,8 +65,12 @@ export class RendererPullRequestService {
   /**
    * Resolve the workspace's source host. With `probe: true` an unknown host is
    * checked against each provider's CLI login; only the panel asks for that.
+   * `refresh: true` discards the cached probe result for the host first.
    */
-  async resolveSourceHost(workspacePath: string, opts: { probe: boolean }): Promise<SourceHostResolution> {
+  async resolveSourceHost(
+    workspacePath: string,
+    opts: { probe: boolean; refresh?: boolean },
+  ): Promise<SourceHostResolution> {
     const res = await requireApi().sourceHostResolve(workspacePath, opts);
     return unwrap(res, 'source-host:resolve');
   }

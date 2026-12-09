@@ -43,11 +43,18 @@ function isActiveWorkspace(workspacePath: string): boolean {
 /**
  * Resolve the workspace's source host, probing the CLIs when the host is not a
  * known provider. Called by the panel when it opens on an `unresolved`
- * workspace. A late result for a workspace that is no longer active is dropped.
+ * workspace, and with `refresh: true` by Recheck so a cached failed probe is
+ * retried. A late result for a workspace that is no longer active is dropped.
  */
-export async function probeSourceHost(workspacePath: string): Promise<void> {
+export async function probeSourceHost(
+  workspacePath: string,
+  opts: { refresh?: boolean } = {},
+): Promise<void> {
   try {
-    const resolution = await getPullRequestService().resolveSourceHost(workspacePath, { probe: true });
+    const resolution = await getPullRequestService().resolveSourceHost(
+      workspacePath,
+      opts.refresh === true ? { probe: true, refresh: true } : { probe: true },
+    );
     if (!isActiveWorkspace(workspacePath)) return;
     store.set(sourceHostAtom, { workspacePath, resolution });
   } catch (err) {

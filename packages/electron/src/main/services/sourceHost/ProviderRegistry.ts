@@ -28,7 +28,15 @@ export class ProviderRegistry {
 
   constructor(private readonly deps: ProviderRegistryDeps) {}
 
-  async resolve(workspacePath: string, opts: { probe?: boolean } = {}): Promise<SourceHostResolution> {
+  /**
+   * `probe: true` checks an unknown host against each provider's CLI login.
+   * `refresh: true` drops the cached probe result for the host first, so a
+   * user who just logged in is picked up without a restart.
+   */
+  async resolve(
+    workspacePath: string,
+    opts: { probe?: boolean; refresh?: boolean } = {},
+  ): Promise<SourceHostResolution> {
     const remote = await this.deps.detectRemote(workspacePath);
     if (!remote) return { status: 'none' };
 
@@ -47,6 +55,7 @@ export class ProviderRegistry {
     }
 
     const key = remote.host.toLowerCase();
+    if (opts.refresh === true) this.clearProbeCache(key);
     let probed: ProviderId | null | undefined = this.probeCache.get(key);
     if (probed === undefined && opts.probe === true) {
       probed = await this.probeHost(remote.host);

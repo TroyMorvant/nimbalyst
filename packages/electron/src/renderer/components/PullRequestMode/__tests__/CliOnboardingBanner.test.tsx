@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Provider as JotaiProvider } from 'jotai';
 import { store } from '@nimbalyst/runtime/store';
 import { activeWorkspacePathAtom } from '../../../store/atoms/openProjects';
 import { ghCliStatusAtom, sourceHostAtom } from '../../../store/atoms/pullRequests';
 import { CliOnboardingBanner } from '../CliOnboardingBanner';
+import { probeSourceHost } from '../../../store/listeners/pullRequestListeners';
 
 const mocks = vi.hoisted(() => ({ getStatus: vi.fn(), getStatusFor: vi.fn(), refreshStatus: vi.fn() }));
 
@@ -64,5 +65,18 @@ describe('CliOnboardingBanner', () => {
 
     expect(screen.getByText('gh auth login --hostname git.corp')).toBeDefined();
     expect(screen.getByText('glab auth login --hostname git.corp')).toBeDefined();
+  });
+
+  it('Recheck on an unresolved host asks for a fresh probe instead of the cached result', () => {
+    store.set(sourceHostAtom, {
+      workspacePath: '/ws',
+      resolution: { status: 'unresolved', host: 'git.corp', path: 'team/app' },
+    });
+    vi.mocked(probeSourceHost).mockResolvedValue();
+
+    render(<JotaiProvider store={store}><CliOnboardingBanner /></JotaiProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Recheck' }));
+
+    expect(probeSourceHost).toHaveBeenCalledWith('/ws', { refresh: true });
   });
 });

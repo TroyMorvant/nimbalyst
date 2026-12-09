@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { store } from '@nimbalyst/runtime/store';
 import { activeWorkspacePathAtom } from '../../../store/atoms/openProjects';
 import { ghCliStatusAtom, sourceHostAtom } from '../../../store/atoms/pullRequests';
-import { initPullRequestListeners, loadCliStatus, refreshSourceHost } from '../../../store/listeners/pullRequestListeners';
+import { initPullRequestListeners, loadCliStatus, probeSourceHost, refreshSourceHost } from '../../../store/listeners/pullRequestListeners';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -124,6 +124,24 @@ describe('pullRequestListeners source-host resolution', () => {
 
     expect(api.prDetectRemote).toHaveBeenCalledWith('/ws-a');
     expect(store.get(sourceHostAtom)).toEqual({ workspacePath: '/ws-a', resolution: { status: 'none' } });
+  });
+
+  it('probeSourceHost passes refresh through so a recheck re-probes the host', async () => {
+    const resolved = { status: 'resolved', repo: { provider: 'github', host: 'git.corp', path: 'team/app' } };
+    api.sourceHostResolve.mockResolvedValue({ success: true, data: resolved });
+
+    await probeSourceHost('/ws-a', { refresh: true });
+
+    expect(api.sourceHostResolve).toHaveBeenCalledWith('/ws-a', { probe: true, refresh: true });
+    expect(store.get(sourceHostAtom)).toEqual({ workspacePath: '/ws-a', resolution: resolved });
+  });
+
+  it('probeSourceHost without refresh does not ask for one', async () => {
+    api.sourceHostResolve.mockResolvedValue({ success: true, data: { status: 'none' } });
+
+    await probeSourceHost('/ws-a');
+
+    expect(api.sourceHostResolve).toHaveBeenCalledWith('/ws-a', { probe: true });
   });
 
   it('refreshSourceHost does nothing for a workspace that is not active', async () => {
