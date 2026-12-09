@@ -415,7 +415,7 @@ export function IssueLocalTab({
         />
         {!overlay && (
           <div className="mt-2 text-[11px] text-nim-faint">
-            No local state for this issue. Picking a status creates one — nothing is copied from
+            No local state for this issue. Picking a status creates one — nothing is copied from{' '}
             {ui.providerName}, so there is nothing that can fall out of sync.
           </div>
         )}
