@@ -12,6 +12,7 @@ vi.mock('electron-log/main', () => ({
 
 import type { RepoRef } from '../../../shared/sourceHost';
 import { GlabApiService } from '../GlabApiService';
+import { hostedIssueCacheId } from '../sourceHost/cacheKeys';
 
 function childReturning(stdout: string, exitCode = 0, stderr = '') {
   const child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter };
@@ -80,16 +81,58 @@ function makeStore() {
   };
 }
 
+function makeIssuesStore() {
+  return {
+    upsertList: vi.fn(async () => {}),
+    upsertOne: vi.fn(async () => {}),
+    upsertComment: vi.fn(async () => {}),
+    replaceComments: vi.fn(async () => {}),
+    replaceEvents: vi.fn(async () => {}),
+    getPollCursor: vi.fn(async () => 123 as number | null),
+    setPollCursor: vi.fn(async () => {}),
+  };
+}
+
+/** Route by exact endpoint (the last glab arg), so `merge_requests/5` never answers `merge_requests/50`. */
+function routeExact(routes: Array<[string, Route]>) {
+  spawnMock.mockImplementation((_cmd: string, args: string[]) => {
+    const endpoint = args[args.length - 1];
+    const hit = routes.find(([exact]) => endpoint === exact);
+    if (!hit) throw new Error(`unrouted glab endpoint ${endpoint}`);
+    return childReturning(hit[1].stdout, hit[1].exitCode ?? 0, hit[1].stderr ?? '');
+  });
+}
+
+function issueJson(iid: number, state: string, extra: Record<string, unknown> = {}) {
+  return {
+    iid,
+    title: `Issue ${iid}`,
+    description: 'body',
+    state,
+    author: { username: 'alice', avatar_url: null },
+    assignees: [],
+    labels: [],
+    user_notes_count: 0,
+    web_url: `https://gitlab.example/grp/proj/-/issues/${iid}`,
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-02T00:00:00.000Z',
+    closed_at: null,
+    ...extra,
+  };
+}
+
 describe('GlabApiService', () => {
   let now: number;
   let store: ReturnType<typeof makeStore>;
+  let issuesStore: ReturnType<typeof makeIssuesStore>;
   let service: GlabApiService;
 
   beforeEach(() => {
     spawnMock.mockReset();
     now = 1_000_000;
     store = makeStore();
-    service = new GlabApiService(store as never, {} as never, { now: () => now });
+    issuesStore = makeIssuesStore();
+    service = new GlabApiService(store as never, issuesStore as never, { now: () => now });
   });
 
   it('uses the GitLab merge request refspec', () => {
@@ -283,11 +326,6 @@ describe('GlabApiService', () => {
     expect(store.replaceFiles).toHaveBeenCalledWith('pr_gitlab_gitlab.example_grp_proj_5', files);
   });
 
-  it('throws for issue methods that a later task implements', async () => {
-    await expect(service.listIssues('/w', REPO)).rejects.toThrow('Not implemented for GitLab yet');
-    expect(spawnMock).not.toHaveBeenCalled();
-  });
-
   it('encodes a nested project path in the endpoint', async () => {
     const nested: RepoRef = { provider: 'gitlab', host: 'gitlab.example', path: 'a/b/c' };
     routeSpawns([['projects/a%2Fb%2Fc/merge_requests', { stdout: ndjson([mrJson(1, 'opened')]) }]]);
@@ -376,12 +414,13 @@ describe('GlabApiService', () => {
       ['comment', (s: GlabApiService) => s.commentOnPullRequest('ws', REPO, 5, 'x')],
       ['merge', (s: GlabApiService) => s.mergePullRequest('ws', REPO, 5, 'merge')],
     ])('%s clears the MR and its paginated reads but not other MRs', async (_name, mutate) => {
-      routeSpawns([
-        [`${P}/merge_requests/5/notes?`, { stdout: ndjson([]) }],
-        [`${P}/merge_requests/5/diffs`, { stdout: ndjson([]) }],
+      routeExact([
+        [`${P}/merge_requests/5/notes?sort=asc&order_by=created_at&per_page=100`, { stdout: ndjson([]) }],
+        [`${P}/merge_requests/5/diffs?per_page=100`, { stdout: ndjson([]) }],
         [`${P}/merge_requests/5/approvals`, { stdout: '{}' }],
-        [`${P}/merge_requests/5/discussions`, { stdout: ndjson([]) }],
-        [`${P}/merge_requests/5/`, { stdout: JSON.stringify({ state: 'merged' }) }],
+        [`${P}/merge_requests/5/approve`, { stdout: '{}' }],
+        [`${P}/merge_requests/5/notes`, { stdout: '{}' }],
+        [`${P}/merge_requests/5/merge`, { stdout: JSON.stringify({ state: 'merged' }) }],
         [`${P}/merge_requests/5`, { stdout: JSON.stringify(mrJson(5, 'opened')) }],
         [`${P}/merge_requests/50`, { stdout: JSON.stringify(mrJson(50, 'opened')) }],
       ]);
@@ -404,6 +443,242 @@ describe('GlabApiService', () => {
       expect(after.some((e) => e.includes('/merge_requests/5/approvals'))).toBe(true);
       expect(after.some((e) => e.includes('/merge_requests/5/diffs'))).toBe(true);
       expect(after).not.toContain(`${P}/merge_requests/50`);
+    });
+
+    it('keeps the same MR number of another project and host cached', async () => {
+      const otherProject: RepoRef = { provider: 'gitlab', host: 'gitlab.example', path: 'grp/other' };
+      const otherHost: RepoRef = { provider: 'gitlab', host: 'gitlab.two', path: 'grp/proj' };
+      routeExact([
+        [`${P}/merge_requests/5`, { stdout: JSON.stringify(mrJson(5, 'opened')) }],
+        [`${P}/merge_requests/5/notes`, { stdout: '{}' }],
+        ['projects/grp%2Fother/merge_requests/5', { stdout: JSON.stringify(mrJson(5, 'opened')) }],
+      ]);
+      await service.getPullRequest('ws', REPO, 5);
+      await service.getPullRequest('ws', otherProject, 5);
+      await service.getPullRequest('ws', otherHost, 5);
+      spawnMock.mockClear();
+
+      await service.commentOnPullRequest('ws', REPO, 5, 'x');
+      await service.getPullRequest('ws', otherProject, 5);
+      await service.getPullRequest('ws', otherHost, 5);
+      await service.getPullRequest('ws', REPO, 5);
+      expect(endpoints()).toEqual([`${P}/merge_requests/5/notes`, `${P}/merge_requests/5`]);
+    });
+
+    const MR_LIST = `${P}/merge_requests?state=opened&order_by=updated_at&sort=desc&per_page=100`;
+    const ISSUE_LIST = `${P}/issues?state=opened&order_by=updated_at&sort=desc&per_page=100&page=1`;
+
+    it.each([
+      ['approve', (s: GlabApiService) => s.approvePullRequest('ws', REPO, 5)],
+      ['comment', (s: GlabApiService) => s.commentOnPullRequest('ws', REPO, 5, 'x')],
+      ['merge', (s: GlabApiService) => s.mergePullRequest('ws', REPO, 5, 'merge')],
+    ])('%s clears this project\'s cached MR list only', async (_name, mutate) => {
+      const otherProject: RepoRef = { provider: 'gitlab', host: 'gitlab.example', path: 'grp/other' };
+      const otherHost: RepoRef = { provider: 'gitlab', host: 'gitlab.two', path: 'grp/proj' };
+      const otherList = 'projects/grp%2Fother/merge_requests?state=opened&order_by=updated_at&sort=desc&per_page=100';
+      routeExact([
+        [MR_LIST, { stdout: ndjson([mrJson(5, 'opened')]) }],
+        [otherList, { stdout: ndjson([mrJson(5, 'opened')]) }],
+        [ISSUE_LIST, { stdout: JSON.stringify([]) }],
+        [`${P}/merge_requests/5/approve`, { stdout: '{}' }],
+        [`${P}/merge_requests/5/notes`, { stdout: '{}' }],
+        [`${P}/merge_requests/5/merge`, { stdout: JSON.stringify({ state: 'merged' }) }],
+      ]);
+      await service.listPullRequests('ws', REPO);
+      await service.listPullRequests('ws', otherProject);
+      await service.listPullRequests('ws', { ...REPO, host: 'gitlab.two' });
+      await service.listIssues('/w', REPO);
+      spawnMock.mockClear();
+
+      await mutate(service);
+      const mutationCalls = spawnMock.mock.calls.length;
+      await service.listPullRequests('ws', REPO);
+      await service.listPullRequests('ws', otherProject);
+      await service.listPullRequests('ws', otherHost);
+      await service.listIssues('/w', REPO);
+      expect(endpoints().slice(mutationCalls)).toEqual([MR_LIST]);
+    });
+  });
+
+  describe('issues', () => {
+    const WS = '/w';
+    const ID = (n: number) => hostedIssueCacheId(WS, REPO, n);
+    const methodOf = (args: string[]) => args[args.indexOf('-X') + 1];
+    const calls = () => spawnMock.mock.calls.map(([, args]) => args as string[]);
+    const list = (state: string, page: number, since?: string, perPage = 100) =>
+      `${P}/issues?state=${state}&order_by=updated_at&sort=desc&per_page=${perPage}${since ? `&updated_after=${encodeURIComponent(since)}` : ''}&page=${page}`;
+
+    it.each([
+      ['open', 'opened'],
+      ['closed', 'closed'],
+      ['all', 'all'],
+    ] as const)('lists %s issues as state=%s and stores them under the cache remote key', async (state, glabState) => {
+      routeExact([[list(glabState, 1), { stdout: JSON.stringify([issueJson(1, 'opened'), issueJson(2, 'closed')]) }]]);
+      const rows = await service.listIssues(WS, REPO, { state });
+      expect(rows.map((r) => [r.id, r.number, r.state, r.remote])).toEqual([
+        [ID(1), 1, 'open', 'grp/proj'],
+        [ID(2), 2, 'closed', 'grp/proj'],
+      ]);
+      expect(issuesStore.upsertList).toHaveBeenCalledWith(
+        rows.map((r) => expect.objectContaining({ id: r.id, remote: 'gitlab:gitlab.example:grp/proj' })),
+      );
+    });
+
+    it('defaults to open issues', async () => {
+      routeExact([[list('opened', 1), { stdout: '[]' }]]);
+      await service.listIssues(WS, REPO);
+      expect(endpoints()).toEqual([list('opened', 1)]);
+    });
+
+    it('sends since as updated_after and stops after a short page', async () => {
+      const since = '2026-02-03T04:05:06.000Z';
+      routeExact([[list('opened', 1, since, 2), { stdout: JSON.stringify([issueJson(1, 'opened')]) }]]);
+      await service.listIssues(WS, REPO, { since, perPage: 2 });
+      expect(endpoints()).toEqual([list('opened', 1, since, 2)]);
+    });
+
+    it('rejects an unparseable since without spawning', async () => {
+      await expect(service.listIssues(WS, REPO, { since: 'garbage' })).rejects.toThrow('since');
+      expect(spawnMock).not.toHaveBeenCalled();
+    });
+
+    it('pages until a short page when since is given', async () => {
+      const since = '2026-02-03T04:05:06.000Z';
+      routeExact([
+        [list('opened', 1, since, 1), { stdout: JSON.stringify([issueJson(1, 'opened')]) }],
+        [list('opened', 2, since, 1), { stdout: JSON.stringify([issueJson(2, 'opened')]) }],
+        [list('opened', 3, since, 1), { stdout: '[]' }],
+      ]);
+      const rows = await service.listIssues(WS, REPO, { since, perPage: 1 });
+      expect(rows.map((r) => r.number)).toEqual([1, 2]);
+    });
+
+    it('stops after 10 pages without since', async () => {
+      spawnMock.mockImplementation((_cmd: string, args: string[]) => {
+        const page = Number(/page=(\d+)$/.exec(args[args.length - 1])![1]);
+        return childReturning(JSON.stringify([issueJson(page, 'opened')]));
+      });
+      const rows = await service.listIssues(WS, REPO, { perPage: 1 });
+      expect(rows).toHaveLength(10);
+      expect(spawnMock).toHaveBeenCalledTimes(10);
+    });
+
+    it('gets one issue and stores it', async () => {
+      routeExact([[`${P}/issues/7`, { stdout: JSON.stringify(issueJson(7, 'closed', { closed_at: '2026-01-03T00:00:00.000Z' })) }]]);
+      const row = await service.getIssue(WS, REPO, 7);
+      expect(row).toMatchObject({ id: ID(7), number: 7, state: 'closed', remote: 'grp/proj' });
+      expect(issuesStore.upsertOne).toHaveBeenCalledWith(
+        expect.objectContaining({ id: ID(7), remote: 'gitlab:gitlab.example:grp/proj' }),
+      );
+    });
+
+    it('returns only user notes as comments and replaces the stored set', async () => {
+      const note = (id: number, system: boolean) => ({
+        id,
+        body: `n${id}`,
+        system,
+        author: { username: 'bob', avatar_url: null },
+        created_at: '2026-01-01T00:00:00.000Z',
+        updated_at: '2026-01-01T00:00:00.000Z',
+      });
+      routeExact([[`${P}/issues/7/notes?sort=asc&per_page=100`, { stdout: ndjson([note(1, true), note(2, false)]) }]]);
+      const comments = await service.getIssueComments(WS, REPO, 7);
+      expect(comments.map((c) => c.id)).toEqual(['2']);
+      expect(issuesStore.replaceComments).toHaveBeenCalledWith(ID(7), comments);
+    });
+
+    it('merges state and label events by created_at', async () => {
+      routeExact([
+        [`${P}/issues/7/resource_state_events?per_page=100`, {
+          stdout: ndjson([
+            { id: 1, user: { username: 'a' }, created_at: '2026-01-03T00:00:00.000Z', state: 'closed' },
+            { id: 2, user: { username: 'a' }, created_at: '2026-01-05T00:00:00.000Z', state: 'reopened' },
+          ]),
+        }],
+        [`${P}/issues/7/resource_label_events?per_page=100`, {
+          stdout: ndjson([
+            { id: 1, user: { username: 'b' }, created_at: '2026-01-04T00:00:00.000Z', label: { name: 'bug' }, action: 'add' },
+            { id: 2, user: { username: 'b' }, created_at: '2026-01-02T00:00:00.000Z', label: { name: 'x' }, action: 'remove' },
+          ]),
+        }],
+      ]);
+      const events = await service.getIssueTimeline(WS, REPO, 7);
+      expect(events.map((e) => e.event)).toEqual(['unlabeled', 'closed', 'labeled', 'reopened']);
+      expect(events.map((e) => e.id)).toEqual(['label_2', 'state_1', 'label_1', 'state_2']);
+      expect(issuesStore.replaceEvents).toHaveBeenCalledWith(ID(7), events);
+    });
+
+    it('posts a trimmed note and stores the returned comment', async () => {
+      routeExact([[`${P}/issues/7/notes`, {
+        stdout: JSON.stringify({ id: 9, body: 'hi', system: false, author: { username: 'me' }, created_at: '2026-01-01T00:00:00.000Z' }),
+      }]]);
+      const comment = await service.commentOnIssue(WS, REPO, 7, '  hi  ');
+      expect(methodOf(calls()[0])).toBe('POST');
+      expect(calls()[0]).toContain('body=hi');
+      expect(comment).toMatchObject({ id: '9', issueId: ID(7), authorLogin: 'me' });
+      expect(issuesStore.upsertComment).toHaveBeenCalledWith(comment);
+    });
+
+    it('refuses an empty comment without spawning', async () => {
+      await expect(service.commentOnIssue(WS, REPO, 7, '  ')).rejects.toThrow('body required');
+      expect(spawnMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['closed', 'close'],
+      ['open', 'reopen'],
+    ] as const)('setIssueState %s sends state_event=%s and stores the result', async (state, event) => {
+      routeExact([[`${P}/issues/7`, { stdout: JSON.stringify(issueJson(7, state === 'closed' ? 'closed' : 'opened')) }]]);
+      const row = await service.setIssueState(WS, REPO, 7, state);
+      expect(methodOf(calls()[0])).toBe('PUT');
+      expect(calls()[0]).toContain(`state_event=${event}`);
+      expect(row.state).toBe(state);
+      expect(issuesStore.upsertOne).toHaveBeenCalledWith(expect.objectContaining({ id: ID(7) }));
+    });
+
+    it('rejects an invalid writable state without spawning', async () => {
+      await expect(service.setIssueState(WS, REPO, 7, 'all' as never)).rejects.toThrow('state');
+      expect(spawnMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['comment', (s: GlabApiService) => s.commentOnIssue(WS, REPO, 7, 'x')],
+      ['setState', (s: GlabApiService) => s.setIssueState(WS, REPO, 7, 'closed')],
+    ])('%s clears this issue, its reads and this project\'s issue lists only', async (_name, mutate) => {
+      const otherProject: RepoRef = { provider: 'gitlab', host: 'gitlab.example', path: 'grp/other' };
+      const otherList = 'projects/grp%2Fother/issues?state=opened&order_by=updated_at&sort=desc&per_page=100&page=1';
+      const NOTES = `${P}/issues/7/notes?sort=asc&per_page=100`;
+      routeExact([
+        [list('opened', 1), { stdout: '[]' }],
+        [otherList, { stdout: '[]' }],
+        [`${P}/issues/7`, { stdout: JSON.stringify(issueJson(7, 'closed', { id: 1, body: 'x', created_at: '2026-01-01T00:00:00.000Z' })) }],
+        [`${P}/issues/70`, { stdout: JSON.stringify(issueJson(70, 'opened')) }],
+        [NOTES, { stdout: ndjson([]) }],
+        [`${P}/issues/7/notes`, { stdout: JSON.stringify({ id: 1, created_at: '2026-01-01T00:00:00.000Z' }) }],
+      ]);
+      await service.listIssues(WS, REPO);
+      await service.listIssues(WS, otherProject);
+      await service.getIssue(WS, REPO, 70);
+      await service.getIssue(WS, REPO, 7);
+      await service.getIssueComments(WS, REPO, 7);
+      spawnMock.mockClear();
+
+      await mutate(service);
+      const n = spawnMock.mock.calls.length;
+      await service.listIssues(WS, REPO);
+      await service.listIssues(WS, otherProject);
+      await service.getIssue(WS, REPO, 70);
+      await service.getIssue(WS, REPO, 7);
+      await service.getIssueComments(WS, REPO, 7);
+      expect(endpoints().slice(n).sort()).toEqual([list('opened', 1), `${P}/issues/7`, NOTES].sort());
+    });
+
+    it('reads and writes the poll cursor under the cache remote key', async () => {
+      await expect(service.getIssuePollCursor(WS, REPO)).resolves.toBe(123);
+      expect(issuesStore.getPollCursor).toHaveBeenCalledWith(WS, 'gitlab:gitlab.example:grp/proj');
+      await service.setIssuePollCursor(WS, REPO, 456);
+      expect(issuesStore.setPollCursor).toHaveBeenCalledWith(WS, 'gitlab:gitlab.example:grp/proj', 456);
+      await expect(service.setIssuePollCursor(WS, REPO, -1)).rejects.toThrow('cursor');
     });
   });
 });

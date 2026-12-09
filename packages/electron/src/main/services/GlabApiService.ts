@@ -9,7 +9,12 @@
 import log from 'electron-log/main';
 import type { ProviderId, RepoRef } from '../../shared/sourceHost';
 import type { SourceHostProvider } from './sourceHost/SourceHostProvider';
-import { makeChangeRequestId, toStoredChangeRequestRow } from './sourceHost/cacheKeys';
+import {
+  cacheRemoteKey,
+  hostedIssueCacheId,
+  makeChangeRequestId,
+  toStoredChangeRequestRow,
+} from './sourceHost/cacheKeys';
 import type {
   ChangeRequestCheckRow,
   ChangeRequestCommitRow,
@@ -47,15 +52,22 @@ import {
   mapCommitToRow,
   mapDiffToFileRow,
   mapDiscussionToThread,
+  mapIssueNoteToComment,
+  mapIssueToRow,
   mapJobToCheckRow,
+  mapLabelEventToRow,
   mapMergeRequestToRow,
   mapNoteToTimeline,
+  mapStateEventToRow,
   type GlabCommit,
   type GlabDiff,
   type GlabDiscussion,
+  type GlabIssue,
+  type GlabLabelEvent,
   type GlabJob,
   type GlabMergeRequest,
   type GlabNote,
+  type GlabStateEvent,
   type GlabUser,
 } from './glabMappers';
 
@@ -88,7 +100,8 @@ function gitlabErrorMessage(error: GlabApiError): string {
   return error.stderr.trim() || error.message;
 }
 
-const NOT_IMPLEMENTED = 'Not implemented for GitLab yet';
+/** Issue pages fetched when no `since` is given, matching the GitHub provider. */
+const MAX_INITIAL_ISSUE_PAGES = 10;
 
 /** Run async `task` over `items` with bounded concurrency. */
 async function forEachWithConcurrency<T>(
@@ -453,18 +466,31 @@ export class GlabApiService implements SourceHostProvider {
   // ----- Mutations: Task 5 -------------------------------------------------
 
   /**
-   * Drop every cached response for one MR: the MR itself and its paginated
-   * notes, discussions, diffs, commits and approvals. The MR key is matched
-   * exactly (or followed by `/` or `?`) so MR 1 never clears MR 12.
+   * Drop every cached response for one item (MR or issue): the item itself and
+   * its paginated children. The item key is matched exactly (or followed by `/`
+   * or `?`) so item 1 never clears item 12. Also drops this project's cached
+   * list responses (`<listPath>?...`). Other projects and hosts are untouched.
    */
-  private clearMergeRequestCache(repo: RepoRef, number: number): void {
-    const mr = this.mrPath(repo, number);
+  private clearItemCache(repo: RepoRef, itemPath: string, listPath: string): void {
     const hostPrefix = `${repo.host}\u0000`;
     this.cache.clearWhere((key) => {
       if (!key.startsWith(hostPrefix)) return false;
       const endpoint = key.split('\u0000').slice(2).join('\u0000');
-      return endpoint === mr || endpoint.startsWith(`${mr}/`) || endpoint.startsWith(`${mr}?`);
+      return (
+        endpoint === itemPath ||
+        endpoint.startsWith(`${itemPath}/`) ||
+        endpoint.startsWith(`${itemPath}?`) ||
+        endpoint.startsWith(`${listPath}?`)
+      );
     });
+  }
+
+  private clearMergeRequestCache(repo: RepoRef, number: number): void {
+    this.clearItemCache(repo, this.mrPath(repo, number), `projects/${projectId(repo.path)}/merge_requests`);
+  }
+
+  private clearIssueCache(repo: RepoRef, number: number): void {
+    this.clearItemCache(repo, this.issuePath(repo, number), `projects/${projectId(repo.path)}/issues`);
   }
 
   private async postNote(repo: RepoRef, number: number, body: string): Promise<void> {
@@ -536,37 +562,162 @@ export class GlabApiService implements SourceHostProvider {
     }
   }
 
-  // ----- Issues: Task 6 ----------------------------------------------------
+  // ----- Issues ------------------------------------------------------------
 
-  async listIssues(_w: string, _r: RepoRef, _o?: GithubIssueListOptions): Promise<HostedIssueRow[]> {
-    throw new Error(NOT_IMPLEMENTED);
+  private issuePath(repo: RepoRef, number: number): string {
+    return `projects/${projectId(repo.path)}/issues/${number}`;
   }
 
-  async getIssue(_w: string, _r: RepoRef, _n: number): Promise<HostedIssueRow> {
-    throw new Error(NOT_IMPLEMENTED);
+  async listIssues(workspacePath: string, repo: RepoRef, options: GithubIssueListOptions = {}): Promise<HostedIssueRow[]> {
+    const state = options.state ?? 'open';
+    if (state !== 'open' && state !== 'closed' && state !== 'all') {
+      throw new Error(`Invalid GitLab issue state: ${String(state)}`);
+    }
+    const perPage = options.perPage ?? PAGE_SIZE;
+    if (!Number.isSafeInteger(perPage) || perPage < 1 || perPage > 100) {
+      throw new Error(`Invalid GitLab issues perPage: ${String(perPage)}`);
+    }
+    let since: string | undefined;
+    if (options.since !== undefined) {
+      const time = Date.parse(options.since);
+      if (!Number.isFinite(time)) throw new Error(`Invalid GitLab issues since timestamp: ${options.since}`);
+      since = new Date(time).toISOString();
+    }
+
+    const payloads: GlabIssue[] = [];
+    for (let page = 1; ; page += 1) {
+      const params = new URLSearchParams({
+        state: state === 'open' ? 'opened' : state,
+        order_by: 'updated_at',
+        sort: 'desc',
+        per_page: String(perPage),
+      });
+      if (since) params.set('updated_after', since);
+      params.set('page', String(page));
+      const stdout = await this.glab(
+        buildGlabArgs(repo.host, `projects/${projectId(repo.path)}/issues?${params.toString()}`),
+        repo,
+        LIST_TTL_MS,
+        { validate: (body) => void parseIssueArray(body) },
+      );
+      const pagePayloads = parseIssueArray(stdout);
+      payloads.push(...pagePayloads);
+      if (pagePayloads.length < perPage) break;
+      if (!since && page >= MAX_INITIAL_ISSUE_PAGES) {
+        logger.warn('Initial GitLab issue poll truncated', {
+          workspacePath,
+          remote: repo.path,
+          pageLimit: MAX_INITIAL_ISSUE_PAGES,
+          perPage,
+        });
+        break;
+      }
+    }
+    const fetchedAt = this.now();
+    const rows = payloads.map((payload) => mapIssueToRow(repo, workspacePath, payload, fetchedAt));
+    await this.issuesStore.upsertList(rows.map((row) => ({ ...row, remote: cacheRemoteKey(repo) })));
+    return rows;
   }
 
-  async getIssueComments(_w: string, _r: RepoRef, _n: number): Promise<HostedIssueCommentRow[]> {
-    throw new Error(NOT_IMPLEMENTED);
+  async getIssue(workspacePath: string, repo: RepoRef, number: number): Promise<HostedIssueRow> {
+    const payload = await this.glabObject<GlabIssue>(repo, this.issuePath(repo, number), DETAIL_TTL_MS);
+    const row = mapIssueToRow(repo, workspacePath, payload, this.now());
+    await this.issuesStore.upsertOne({ ...row, remote: cacheRemoteKey(repo) });
+    return row;
   }
 
-  async getIssueTimeline(_w: string, _r: RepoRef, _n: number): Promise<HostedIssueEventRow[]> {
-    throw new Error(NOT_IMPLEMENTED);
+  async getIssueComments(workspacePath: string, repo: RepoRef, number: number): Promise<HostedIssueCommentRow[]> {
+    const notes = await this.glabList<GlabNote>(
+      repo,
+      `${this.issuePath(repo, number)}/notes?sort=asc&per_page=${PAGE_SIZE}`,
+      DETAIL_TTL_MS,
+    );
+    const issueId = hostedIssueCacheId(workspacePath, repo, number);
+    const fetchedAt = this.now();
+    const rows = notes
+      .map((note) => mapIssueNoteToComment(issueId, note, fetchedAt))
+      .filter((row): row is HostedIssueCommentRow => row !== null);
+    await this.issuesStore.replaceComments(issueId, rows);
+    return rows;
   }
 
-  async commentOnIssue(_w: string, _r: RepoRef, _n: number, _body: string): Promise<HostedIssueCommentRow> {
-    throw new Error(NOT_IMPLEMENTED);
+  async getIssueTimeline(workspacePath: string, repo: RepoRef, number: number): Promise<HostedIssueEventRow[]> {
+    const base = this.issuePath(repo, number);
+    const [stateEvents, labelEvents] = await Promise.all([
+      this.glabList<GlabStateEvent>(repo, `${base}/resource_state_events?per_page=${PAGE_SIZE}`, DETAIL_TTL_MS),
+      this.glabList<GlabLabelEvent>(repo, `${base}/resource_label_events?per_page=${PAGE_SIZE}`, DETAIL_TTL_MS),
+    ]);
+    const issueId = hostedIssueCacheId(workspacePath, repo, number);
+    const fetchedAt = this.now();
+    const rows = [
+      ...stateEvents.map((ev) => mapStateEventToRow(issueId, ev, fetchedAt)),
+      ...labelEvents.map((ev) => mapLabelEventToRow(issueId, ev, fetchedAt)),
+    ]
+      .filter((row): row is HostedIssueEventRow => row !== null)
+      .sort((a, b) => a.createdAt - b.createdAt);
+    await this.issuesStore.replaceEvents(issueId, rows);
+    return rows;
   }
 
-  async setIssueState(_w: string, _r: RepoRef, _n: number, _state: 'open' | 'closed'): Promise<HostedIssueRow> {
-    throw new Error(NOT_IMPLEMENTED);
+  async commentOnIssue(workspacePath: string, repo: RepoRef, number: number, body: string): Promise<HostedIssueCommentRow> {
+    if (typeof body !== 'string' || body.trim().length === 0) {
+      throw new Error('GitLab issue comment body required');
+    }
+    try {
+      const stdout = await this.glab(
+        buildGlabArgs(repo.host, `${this.issuePath(repo, number)}/notes`, {
+          method: 'POST',
+          fields: { body: body.trim() },
+        }),
+        repo,
+      );
+      const row = mapIssueNoteToComment(
+        hostedIssueCacheId(workspacePath, repo, number),
+        JSON.parse(stdout.trim()) as GlabNote,
+        this.now(),
+      );
+      if (!row) throw new Error('GitLab returned a system note for the issue comment');
+      await this.issuesStore.upsertComment(row);
+      return row;
+    } finally {
+      this.clearIssueCache(repo, number);
+    }
   }
 
-  async getIssuePollCursor(_w: string, _r: RepoRef): Promise<number | null> {
-    throw new Error(NOT_IMPLEMENTED);
+  async setIssueState(workspacePath: string, repo: RepoRef, number: number, state: 'open' | 'closed'): Promise<HostedIssueRow> {
+    if (state !== 'open' && state !== 'closed') {
+      throw new Error(`Invalid writable GitLab issue state: ${String(state)}`);
+    }
+    try {
+      const stdout = await this.glab(
+        buildGlabArgs(repo.host, this.issuePath(repo, number), {
+          method: 'PUT',
+          fields: { state_event: state === 'closed' ? 'close' : 'reopen' },
+        }),
+        repo,
+      );
+      const row = mapIssueToRow(repo, workspacePath, JSON.parse(stdout.trim()) as GlabIssue, this.now());
+      await this.issuesStore.upsertOne({ ...row, remote: cacheRemoteKey(repo) });
+      return row;
+    } finally {
+      this.clearIssueCache(repo, number);
+    }
   }
 
-  async setIssuePollCursor(_w: string, _r: RepoRef, _cursor: number): Promise<void> {
-    throw new Error(NOT_IMPLEMENTED);
+  async getIssuePollCursor(workspacePath: string, repo: RepoRef): Promise<number | null> {
+    return this.issuesStore.getPollCursor(workspacePath, cacheRemoteKey(repo));
   }
+
+  async setIssuePollCursor(workspacePath: string, repo: RepoRef, cursor: number): Promise<void> {
+    if (!Number.isFinite(cursor) || cursor < 0) {
+      throw new Error(`Invalid GitLab issue poll cursor: ${String(cursor)}`);
+    }
+    await this.issuesStore.setPollCursor(workspacePath, cacheRemoteKey(repo), cursor);
+  }
+}
+
+function parseIssueArray(stdout: string): GlabIssue[] {
+  const parsed = JSON.parse(stdout.trim() || '[]') as unknown;
+  if (!Array.isArray(parsed)) throw new Error('GitLab issues list returned a non-array payload');
+  return parsed as GlabIssue[];
 }

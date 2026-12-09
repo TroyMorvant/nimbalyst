@@ -1,15 +1,21 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import { hostedIssueCacheId } from '../sourceHost/cacheKeys';
 import type { RepoRef } from '../../../shared/sourceHost';
 import {
   countDiffLines,
   mapCommitToRow,
   mapDiffToFileRow,
   mapDiscussionToThread,
+  mapIssueNoteToComment,
+  mapIssueToRow,
   mapJobToCheckRow,
+  mapLabelEventToRow,
+  mapStateEventToRow,
   mapMergeRequestToRow,
   mapNoteToTimeline,
   type GlabDiscussion,
+  type GlabIssue,
   type GlabMergeRequest,
 } from '../glabMappers';
 
@@ -335,5 +341,141 @@ describe('mapDiscussionToThread', () => {
       notes: [{ ...diffNote, type: null, position: undefined }],
     };
     expect(mapDiscussionToThread(single, 'head1')).toBeNull();
+  });
+});
+
+describe('issue mappers', () => {
+  const WS = '/ws';
+  function issue(overrides: Partial<GlabIssue> = {}): GlabIssue {
+    return {
+      iid: 7,
+      title: 'Broken thing',
+      description: 'Details',
+      state: 'opened',
+      author: { username: 'alice', avatar_url: 'https://a/av.png' },
+      assignees: [{ username: 'bob', avatar_url: null }, { avatar_url: 'x' }],
+      labels: ['bug', 'p1'],
+      user_notes_count: 3,
+      discussion_locked: null,
+      web_url: 'https://gitlab.example/grp/sub/proj/-/issues/7',
+      milestone: { iid: 2, title: 'v1', state: 'active' },
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-02T00:00:00.000Z',
+      closed_at: null,
+      ...overrides,
+    };
+  }
+
+  it('maps an opened issue to a row keyed by the issue cache id, keeping remote as the path', () => {
+    const row = mapIssueToRow(REPO, WS, issue(), FETCHED);
+    expect(row).toMatchObject({
+      id: hostedIssueCacheId(WS, REPO, 7),
+      workspacePath: WS,
+      remote: 'grp/sub/proj',
+      number: 7,
+      title: 'Broken thing',
+      body: 'Details',
+      state: 'open',
+      stateReason: null,
+      authorLogin: 'alice',
+      authorAvatarUrl: 'https://a/av.png',
+      assignees: [{ login: 'bob', avatarUrl: null }],
+      labels: [
+        { name: 'bug', color: null, description: null },
+        { name: 'p1', color: null, description: null },
+      ],
+      commentsCount: 3,
+      locked: false,
+      htmlUrl: 'https://gitlab.example/grp/sub/proj/-/issues/7',
+      milestone: { number: 2, title: 'v1', state: 'open' },
+      createdAt: Date.parse('2026-01-01T00:00:00.000Z'),
+      updatedAt: Date.parse('2026-01-02T00:00:00.000Z'),
+      closedAt: null,
+      fetchedAt: FETCHED,
+    });
+  });
+
+  it('maps closed state, closed_at, a closed milestone and a locked discussion', () => {
+    const row = mapIssueToRow(
+      REPO,
+      WS,
+      issue({
+        state: 'closed',
+        closed_at: '2026-01-03T00:00:00.000Z',
+        discussion_locked: true,
+        milestone: { iid: 3, title: 'v0', state: 'closed' },
+      }),
+      FETCHED,
+    );
+    expect(row.state).toBe('closed');
+    expect(row.closedAt).toBe(Date.parse('2026-01-03T00:00:00.000Z'));
+    expect(row.locked).toBe(true);
+    expect(row.milestone).toEqual({ number: 3, title: 'v0', state: 'closed' });
+  });
+
+  it('tolerates missing optional fields', () => {
+    const row = mapIssueToRow(
+      REPO,
+      WS,
+      { iid: 1, title: 't', state: 'opened', created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z' },
+      FETCHED,
+    );
+    expect(row).toMatchObject({
+      body: null,
+      authorLogin: null,
+      assignees: [],
+      labels: [],
+      commentsCount: 0,
+      locked: false,
+      milestone: null,
+      closedAt: null,
+    });
+    expect(row.htmlUrl).toBe('https://gitlab.example/grp/sub/proj/-/issues/1');
+  });
+
+  it('maps a user note to a comment row and drops system notes', () => {
+    const id = hostedIssueCacheId(WS, REPO, 7);
+    const note = {
+      id: 99,
+      body: 'hello',
+      author: { username: 'carol', avatar_url: null },
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T01:00:00.000Z',
+      system: false,
+    };
+    expect(mapIssueNoteToComment(id, note, FETCHED)).toMatchObject({
+      issueId: id,
+      id: '99',
+      authorLogin: 'carol',
+      body: 'hello',
+      authorAssociation: null,
+      createdAt: Date.parse('2026-01-01T00:00:00.000Z'),
+      updatedAt: Date.parse('2026-01-01T01:00:00.000Z'),
+      fetchedAt: FETCHED,
+    });
+    expect(mapIssueNoteToComment(id, { ...note, system: true }, FETCHED)).toBeNull();
+  });
+
+  it('maps state events and ignores states with no issue timeline meaning', () => {
+    const id = hostedIssueCacheId(WS, REPO, 7);
+    const ev = { id: 5, user: { username: 'dan', avatar_url: 'u' }, created_at: '2026-01-02T00:00:00.000Z', state: 'closed' };
+    expect(mapStateEventToRow(id, ev, FETCHED)).toMatchObject({
+      issueId: id,
+      id: 'state_5',
+      event: 'closed',
+      actorLogin: 'dan',
+      actorAvatarUrl: 'u',
+      createdAt: Date.parse('2026-01-02T00:00:00.000Z'),
+    });
+    expect(mapStateEventToRow(id, { ...ev, state: 'reopened' }, FETCHED)?.event).toBe('reopened');
+    expect(mapStateEventToRow(id, { ...ev, state: 'locked' }, FETCHED)).toBeNull();
+  });
+
+  it('maps label events to labeled and unlabeled', () => {
+    const id = hostedIssueCacheId(WS, REPO, 7);
+    const ev = { id: 6, user: null, created_at: '2026-01-02T00:00:00.000Z', label: { name: 'bug' }, action: 'add' as const };
+    expect(mapLabelEventToRow(id, ev, FETCHED)).toMatchObject({ id: 'label_6', event: 'labeled', actorLogin: null });
+    expect(mapLabelEventToRow(id, { ...ev, action: 'remove' }, FETCHED)?.event).toBe('unlabeled');
+    expect(mapLabelEventToRow(id, { ...ev, action: undefined }, FETCHED)).toBeNull();
   });
 });

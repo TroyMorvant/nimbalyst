@@ -4,8 +4,9 @@
  * docs/superpowers/plans/2026-12-09-gitlab-api-facts.md.
  */
 
-import type { RepoRef } from '../../shared/sourceHost';
-import { makeChangeRequestId } from './sourceHost/cacheKeys';
+import { buildWebUrl, type RepoRef } from '../../shared/sourceHost';
+import { hostedIssueCacheId, makeChangeRequestId } from './sourceHost/cacheKeys';
+import type { HostedIssueCommentRow, HostedIssueEventRow, HostedIssueRow } from './GithubIssuesStore';
 import type {
   ChangeRequestCheckRow,
   ChangeRequestCommitRow,
@@ -313,5 +314,145 @@ export function mapDiscussionToThread(
         createdAt: isoToMs(n.created_at) ?? 0,
         url: null,
       })),
+  };
+}
+
+// ----- Issues ---------------------------------------------------------------
+
+export interface GlabIssue {
+  iid: number;
+  title: string;
+  description?: string | null;
+  state: 'opened' | 'closed' | string;
+  author?: GlabUser | null;
+  assignees?: GlabUser[];
+  labels?: string[];
+  user_notes_count?: number;
+  discussion_locked?: boolean | null;
+  web_url?: string;
+  milestone?: { iid?: number; title?: string; state?: 'active' | 'closed' | string } | null;
+  created_at: string;
+  updated_at: string;
+  closed_at?: string | null;
+}
+
+/** `resource_state_events` item (shape from GitLab's API docs, not verified live). */
+export interface GlabStateEvent {
+  id?: number;
+  user?: GlabUser | null;
+  created_at?: string | null;
+  state?: string;
+}
+
+/** `resource_label_events` item (shape from GitLab's API docs, not verified live). */
+export interface GlabLabelEvent {
+  id?: number;
+  user?: GlabUser | null;
+  created_at?: string | null;
+  label?: { name?: string } | null;
+  action?: 'add' | 'remove' | string;
+}
+
+export function mapIssueToRow(
+  repo: RepoRef,
+  workspacePath: string,
+  issue: GlabIssue,
+  fetchedAt: number,
+): HostedIssueRow {
+  const milestone =
+    issue.milestone && Number.isSafeInteger(issue.milestone.iid) && issue.milestone.title
+      ? {
+          number: issue.milestone.iid as number,
+          title: issue.milestone.title,
+          state: issue.milestone.state === 'active' ? ('open' as const) : ('closed' as const),
+        }
+      : null;
+  return {
+    id: hostedIssueCacheId(workspacePath, repo, issue.iid),
+    workspacePath,
+    remote: repo.path,
+    number: issue.iid,
+    title: issue.title,
+    body: issue.description ?? null,
+    state: issue.state === 'opened' ? 'open' : 'closed',
+    stateReason: null,
+    authorLogin: issue.author?.username ?? null,
+    authorAvatarUrl: issue.author?.avatar_url ?? null,
+    assignees: (issue.assignees ?? [])
+      .filter((a): a is GlabUser & { username: string } => Boolean(a.username))
+      .map((a) => ({ login: a.username, avatarUrl: a.avatar_url ?? null })),
+    labels: (issue.labels ?? []).map((name) => ({ name, color: null, description: null })),
+    commentsCount: issue.user_notes_count ?? 0,
+    locked: issue.discussion_locked === true,
+    htmlUrl: issue.web_url ?? buildWebUrl(repo, 'issue', issue.iid),
+    milestone,
+    // Like the GitHub mapper, the body is stored in its own field, not in raw.
+    raw: (({ description: _description, ...rest }) => rest)(issue),
+    createdAt: isoToMs(issue.created_at) ?? 0,
+    updatedAt: isoToMs(issue.updated_at) ?? 0,
+    closedAt: isoToMs(issue.closed_at),
+    fetchedAt,
+  };
+}
+
+/** A user comment on an issue, or null for a system note. */
+export function mapIssueNoteToComment(
+  issueId: string,
+  note: GlabNote & { updated_at?: string | null },
+  fetchedAt: number,
+): HostedIssueCommentRow | null {
+  if (note.system === true) return null;
+  const createdAt = isoToMs(note.created_at) ?? 0;
+  const { body: _body, ...raw } = note;
+  return {
+    issueId,
+    id: String(note.id),
+    authorLogin: note.author?.username ?? null,
+    authorAvatarUrl: note.author?.avatar_url ?? null,
+    authorAssociation: null,
+    body: note.body ?? '',
+    htmlUrl: null,
+    raw,
+    createdAt,
+    updatedAt: isoToMs(note.updated_at) ?? createdAt,
+    fetchedAt,
+  };
+}
+
+/** `closed`/`reopened` timeline events; other resource states (merged, locked, ...) are not issue events. */
+export function mapStateEventToRow(
+  issueId: string,
+  ev: GlabStateEvent,
+  fetchedAt: number,
+): HostedIssueEventRow | null {
+  if (ev.state !== 'closed' && ev.state !== 'reopened') return null;
+  return {
+    issueId,
+    id: `state_${ev.id ?? `${ev.state}:${ev.created_at ?? 'unknown'}`}`,
+    event: ev.state,
+    actorLogin: ev.user?.username ?? null,
+    actorAvatarUrl: ev.user?.avatar_url ?? null,
+    raw: ev,
+    createdAt: isoToMs(ev.created_at) ?? 0,
+    fetchedAt,
+  };
+}
+
+/** `labeled`/`unlabeled` timeline events. */
+export function mapLabelEventToRow(
+  issueId: string,
+  ev: GlabLabelEvent,
+  fetchedAt: number,
+): HostedIssueEventRow | null {
+  if (ev.action !== 'add' && ev.action !== 'remove') return null;
+  return {
+    issueId,
+    id: `label_${ev.id ?? `${ev.action}:${ev.label?.name ?? ''}:${ev.created_at ?? 'unknown'}`}`,
+    event: ev.action === 'add' ? 'labeled' : 'unlabeled',
+    actorLogin: ev.user?.username ?? null,
+    actorAvatarUrl: ev.user?.avatar_url ?? null,
+    raw: ev,
+    createdAt: isoToMs(ev.created_at) ?? 0,
+    fetchedAt,
   };
 }
