@@ -14,15 +14,16 @@ import {
 } from '../../../../store/atoms/githubIssues';
 import {
   getGithubIssueService,
-  type GithubIssueEventRow,
-  type GithubIssueRow,
+  type HostedIssueEventRow,
+  type HostedIssueRow,
 } from '../../../../services/RendererGithubIssueService';
 import { formatRelative } from '../../prFormat';
+import type { RepoRef } from '../../../../../shared/sourceHost';
 
 interface IssueActivityTabProps {
   workspaceId: string;
-  remote: string;
-  issue: GithubIssueRow;
+  repo: RepoRef;
+  issue: HostedIssueRow;
   refreshToken: number;
 }
 
@@ -47,7 +48,7 @@ const EVENT_ICONS: Record<string, string> = {
  * Event payloads vary per event type; pull the one detail that makes the line
  * readable (which label, which milestone, which referencing issue or PR).
  */
-function eventDetail(entry: GithubIssueEventRow): string | null {
+function eventDetail(entry: HostedIssueEventRow): string | null {
   const raw = entry.raw as
     | {
         label?: { name?: string };
@@ -70,7 +71,7 @@ function eventDetail(entry: GithubIssueEventRow): string | null {
 
 export function IssueActivityTab({
   workspaceId,
-  remote,
+  repo,
   issue,
   refreshToken,
 }: IssueActivityTabProps): JSX.Element {
@@ -86,7 +87,7 @@ export function IssueActivityTab({
     setLoading(true);
     setError(null);
     getGithubIssueService()
-      .timeline(workspaceId, remote, issue.number)
+      .timeline(workspaceId, repo, issue.number)
       .then((rows) => {
         if (!cancelled) setTimeline(rows);
       })
@@ -102,7 +103,7 @@ export function IssueActivityTab({
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, remote, issue.number, refreshToken, setTimeline, setLoading, setError]);
+  }, [workspaceId, repo, issue.number, refreshToken, setTimeline, setLoading, setError]);
 
   // The atom is global and still holds the previous selection's events while
   // this one loads; each event names the issue it was fetched for.

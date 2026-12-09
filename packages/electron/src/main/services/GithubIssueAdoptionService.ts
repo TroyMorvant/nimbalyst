@@ -15,7 +15,9 @@ import {
   getTrackerImportService,
   type RunImportResult,
 } from "./tracker/TrackerImportService";
-import { getGithubApiService, getGithubIssuesStore } from "./GithubServices";
+import { getGithubIssuesStore, getProviderRegistry } from "./GithubServices";
+import type { RepoRef } from "../../shared/sourceHost";
+import { cacheRemoteKey } from "./sourceHost/cacheKeys";
 import {
   assertGithubIssueNumber,
   assertGithubRemote,
@@ -26,7 +28,7 @@ const GITHUB_ISSUES_PROVIDER_ID = "github-issues";
 
 export interface GithubIssueAdoptionArgs {
   workspacePath: string;
-  remote: string;
+  repo: RepoRef;
   number: number;
   primaryType?: string;
 }
@@ -45,7 +47,11 @@ export interface GithubIssueOverlay {
   adoptedItemId?: string;
 }
 
-interface GithubIssueOverlayCreateArgs extends GithubIssueAdoptionArgs {
+interface GithubIssueOverlayCreateArgs {
+  workspacePath: string;
+  /** The repo's project path, as stored in overlay and cache rows. */
+  remote: string;
+  number: number;
   title: string;
   authorLogin: string | null;
   issueUrl: string;
@@ -66,7 +72,7 @@ export interface GithubIssueAdoptionDependencies {
   }): Promise<RunImportResult>;
   loadIssueMetadata(
     workspacePath: string,
-    remote: string,
+    repo: RepoRef,
     number: number
   ): Promise<{ title: string; authorLogin: string | null; issueUrl: string }>;
   createAdoptedOverlay(args: GithubIssueOverlayCreateArgs): Promise<string>;
@@ -183,15 +189,17 @@ function trackerMutationError(
 const defaultDependencies: GithubIssueAdoptionDependencies = {
   findOverlay,
   runImport: (args) => getTrackerImportService().runImport(args),
-  loadIssueMetadata: async (workspacePath, remote, number) => {
+  loadIssueMetadata: async (workspacePath, repo, number) => {
     const cached = await getGithubIssuesStore().getByNumber(
       workspacePath,
-      remote,
+      cacheRemoteKey(repo),
       number
     );
     const issue =
       cached ??
-      (await getGithubApiService().getIssue(workspacePath, remote, number));
+      (await getProviderRegistry()
+        .getProvider(repo.provider)
+        .getIssue(workspacePath, repo, number));
     return {
       title: issue.title,
       authorLogin: issue.authorLogin,
@@ -265,16 +273,17 @@ export class GithubIssueAdoptionService {
     args: GithubIssueAdoptionArgs
   ): Promise<GithubIssueAdoptionResult> {
     assertWorkspacePath(args.workspacePath);
-    assertGithubRemote(args.remote);
+    const remote = args.repo.path;
+    assertGithubRemote(remote);
     assertGithubIssueNumber(args.number);
-    const externalId = `${args.remote}#${args.number}`;
+    const externalId = `${remote}#${args.number}`;
     const urn = `github://${externalId}`;
     const lockKey = `${args.workspacePath}\u0000${externalId}`;
 
     return this.withIssueLock(lockKey, async () => {
       const existingOverlay = await this.dependencies.findOverlay(
         args.workspacePath,
-        args.remote,
+        remote,
         args.number
       );
       if (existingOverlay?.adoptedItemId) {
@@ -303,7 +312,7 @@ export class GithubIssueAdoptionService {
 
       const overlayAfterImport = await this.dependencies.findOverlay(
         args.workspacePath,
-        args.remote,
+        remote,
         args.number
       );
       if (overlayAfterImport) {
@@ -323,11 +332,13 @@ export class GithubIssueAdoptionService {
 
       const metadata = await this.dependencies.loadIssueMetadata(
         args.workspacePath,
-        args.remote,
+        args.repo,
         args.number
       );
       const overlayItemId = await this.dependencies.createAdoptedOverlay({
-        ...args,
+        workspacePath: args.workspacePath,
+        remote,
+        number: args.number,
         ...metadata,
         adoptedItemId: imported.id,
       });

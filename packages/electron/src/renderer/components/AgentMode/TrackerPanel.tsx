@@ -19,7 +19,7 @@ import { sessionRegistryAtom, workstreamSessionsAtom } from '../../store/atoms/s
 import { trackerPanelCollapsedAtom, toggleTrackerPanelCollapsedAtom } from '../../store/atoms/agentMode';
 import { setWindowModeAtom } from '../../store/atoms/windowMode';
 import { setTrackerModeLayoutAtom } from '../../store/atoms/trackers';
-import { prRemoteAtom, navigateToPullRequest } from '../../store/atoms/pullRequests';
+import { sourceHostAtom, sourceHostPath, navigateToPullRequest } from '../../store/atoms/pullRequests';
 import { getRecordPrReferences } from '@nimbalyst/runtime/plugins/TrackerPlugin/prReferences';
 
 interface TrackerPanelProps {
@@ -133,7 +133,8 @@ interface TrackerItemRowProps {
 
 const TrackerItemRow: React.FC<TrackerItemRowProps> = React.memo(({ itemId, onNavigate }) => {
   const item = useAtomValue(trackerItemByIdAtom(itemId));
-  const prRemote = useAtomValue(prRemoteAtom);
+  const sourceHost = useAtomValue(sourceHostAtom);
+  const remotePath = sourceHost ? sourceHostPath(sourceHost, sourceHost.workspacePath) : null;
 
   const handleClick = useCallback(() => {
     onNavigate(itemId);
@@ -141,10 +142,10 @@ const TrackerItemRow: React.FC<TrackerItemRowProps> = React.memo(({ itemId, onNa
 
   // PR jump when the item references a PR on the workspace's GitHub remote.
   const prReference = useMemo(() => {
-    if (!item || !prRemote) return null;
-    const wanted = prRemote.remote.toLowerCase();
+    if (!item || !remotePath) return null;
+    const wanted = remotePath.toLowerCase();
     return getRecordPrReferences(item).find((ref) => ref.remote === wanted) ?? null;
-  }, [item, prRemote]);
+  }, [item, remotePath]);
 
   if (!item) return null;
 

@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import log from 'electron-log/main';
+import { buildWebUrl, type RepoRef } from '../../shared/sourceHost';
+import { cacheRemoteKey, hostedIssueCacheId } from './sourceHost/cacheKeys';
 import type {
-  GithubIssueCommentRow,
-  GithubIssueEventRow,
-  GithubIssueRow,
+  HostedIssueCommentRow,
+  HostedIssueEventRow,
+  HostedIssueRow,
   GithubIssuesStore,
 } from './GithubIssuesStore';
 import {
@@ -13,6 +15,7 @@ import {
   assertGithubRemote,
   assertWorkspacePath,
   buildApiArgs,
+  ghApiPrefix,
   normalizeGithubSince,
   parsePagedJson,
   type GithubIssueState,
@@ -70,13 +73,18 @@ interface GhEventPayload {
 }
 
 export interface GhIssueApiDependencies {
-  request(args: string[], workspacePath: string): Promise<string>;
+  request(args: string[], workspacePath: string, hostname: string): Promise<string>;
   store: GithubIssuesStore;
 }
 
 export function githubIssueCacheId(workspacePath: string, remote: string, number: number): string {
   const workspaceKey = createHash('sha256').update(workspacePath).digest('hex').slice(0, 16);
   return `issue_${workspaceKey}_${remote.replace(/[^A-Za-z0-9_-]/g, '_')}_${number}`;
+}
+
+/** Rows handed to callers keep `remote: repo.path`; the store column holds the provider-qualified key. */
+function toStoredRow(repo: RepoRef, row: HostedIssueRow): HostedIssueRow {
+  return { ...row, remote: cacheRemoteKey(repo) };
 }
 
 function rawWithoutBody<T extends { body?: unknown }>(payload: T): Omit<T, 'body'> {
@@ -90,7 +98,8 @@ function timestamp(value: string | null | undefined): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function mapIssue(workspacePath: string, remote: string, payload: GhIssuePayload): GithubIssueRow {
+function mapIssue(workspacePath: string, repo: RepoRef, payload: GhIssuePayload): HostedIssueRow {
+  const remote = repo.path;
   const assignees = (payload.assignees ?? [])
     .filter((assignee): assignee is { login: string; avatar_url?: string } => Boolean(assignee.login))
     .map((assignee) => ({ login: assignee.login, avatarUrl: assignee.avatar_url ?? null }));
@@ -117,7 +126,7 @@ function mapIssue(workspacePath: string, remote: string, payload: GhIssuePayload
         }
       : null;
   return {
-    id: githubIssueCacheId(workspacePath, remote, payload.number),
+    id: hostedIssueCacheId(workspacePath, repo, payload.number),
     workspacePath,
     remote,
     number: payload.number,
@@ -131,7 +140,7 @@ function mapIssue(workspacePath: string, remote: string, payload: GhIssuePayload
     labels,
     commentsCount: payload.comments ?? 0,
     locked: Boolean(payload.locked),
-    htmlUrl: payload.html_url ?? `https://github.com/${remote}/issues/${payload.number}`,
+    htmlUrl: payload.html_url ?? buildWebUrl(repo, 'issue', payload.number),
     milestone,
     raw: rawWithoutBody(payload),
     createdAt: timestamp(payload.created_at) ?? 0,
@@ -141,7 +150,7 @@ function mapIssue(workspacePath: string, remote: string, payload: GhIssuePayload
   };
 }
 
-function mapComment(issue: string, payload: GhCommentPayload): GithubIssueCommentRow {
+function mapComment(issue: string, payload: GhCommentPayload): HostedIssueCommentRow {
   return {
     issueId: issue,
     id: String(payload.id),
@@ -172,19 +181,20 @@ function validateListOptions(options: GithubIssueListOptions): {
 }
 
 export function createGhIssueApi(dependencies: GhIssueApiDependencies) {
-  const validate = (workspacePath: string, remote: string, number?: number): void => {
+  const validate = (workspacePath: string, repo: RepoRef, number?: number): string => {
     assertWorkspacePath(workspacePath);
-    assertGithubRemote(remote);
+    assertGithubRemote(repo.path);
     if (number !== undefined) assertGithubIssueNumber(number);
+    return repo.path;
   };
 
   return {
     async listIssues(
       workspacePath: string,
-      remote: string,
+      repo: RepoRef,
       options: GithubIssueListOptions = {},
-    ): Promise<GithubIssueRow[]> {
-      validate(workspacePath, remote);
+    ): Promise<HostedIssueRow[]> {
+      const remote = validate(workspacePath, repo);
       const { state, since, perPage } = validateListOptions(options);
       const payloads: GhIssuePayload[] = [];
       for (let page = 1; ; page += 1) {
@@ -198,9 +208,11 @@ export function createGhIssueApi(dependencies: GhIssueApiDependencies) {
         if (since) params.set('since', since);
         const stdout = await dependencies.request(
           buildApiArgs(`repos/${remote}/issues?${params.toString()}`, {
+            hostname: repo.host,
             cacheSeconds: LIST_CACHE_SECONDS,
           }),
           workspacePath,
+          repo.host,
         );
         const pagePayloads = JSON.parse(stdout.trim() || '[]') as GhIssuePayload[];
         if (!Array.isArray(pagePayloads)) {
@@ -218,40 +230,43 @@ export function createGhIssueApi(dependencies: GhIssueApiDependencies) {
           break;
         }
       }
-      const rows = payloads.map((payload) => mapIssue(workspacePath, remote, payload));
-      await dependencies.store.upsertList(rows);
+      const rows = payloads.map((payload) => mapIssue(workspacePath, repo, payload));
+      await dependencies.store.upsertList(rows.map((row) => toStoredRow(repo, row)));
       return rows;
     },
 
-    async getIssue(workspacePath: string, remote: string, number: number): Promise<GithubIssueRow> {
-      validate(workspacePath, remote, number);
+    async getIssue(workspacePath: string, repo: RepoRef, number: number): Promise<HostedIssueRow> {
+      const remote = validate(workspacePath, repo, number);
       const stdout = await dependencies.request(
-        buildApiArgs(`repos/${remote}/issues/${number}`, { cacheSeconds: DETAIL_CACHE_SECONDS }),
+        buildApiArgs(`repos/${remote}/issues/${number}`, { hostname: repo.host, cacheSeconds: DETAIL_CACHE_SECONDS }),
         workspacePath,
+        repo.host,
       );
       const payload = JSON.parse(stdout.trim() || 'null') as GhIssuePayload | null;
       if (!payload || payload.pull_request) {
         throw new Error(`GitHub issue ${remote}#${number} not found`);
       }
-      const row = mapIssue(workspacePath, remote, payload);
-      await dependencies.store.upsertOne(row);
+      const row = mapIssue(workspacePath, repo, payload);
+      await dependencies.store.upsertOne(toStoredRow(repo, row));
       return row;
     },
 
     async getIssueComments(
       workspacePath: string,
-      remote: string,
+      repo: RepoRef,
       number: number,
-    ): Promise<GithubIssueCommentRow[]> {
-      validate(workspacePath, remote, number);
+    ): Promise<HostedIssueCommentRow[]> {
+      const remote = validate(workspacePath, repo, number);
       const stdout = await dependencies.request(
         buildApiArgs(`repos/${remote}/issues/${number}/comments?per_page=100`, {
+          hostname: repo.host,
           cacheSeconds: DETAIL_CACHE_SECONDS,
           paginate: true,
         }),
         workspacePath,
+        repo.host,
       );
-      const issue = githubIssueCacheId(workspacePath, remote, number);
+      const issue = hostedIssueCacheId(workspacePath, repo, number);
       const rows = parsePagedJson<GhCommentPayload>(stdout).map((payload) =>
         mapComment(issue, payload),
       );
@@ -261,18 +276,20 @@ export function createGhIssueApi(dependencies: GhIssueApiDependencies) {
 
     async getIssueTimeline(
       workspacePath: string,
-      remote: string,
+      repo: RepoRef,
       number: number,
-    ): Promise<GithubIssueEventRow[]> {
-      validate(workspacePath, remote, number);
+    ): Promise<HostedIssueEventRow[]> {
+      const remote = validate(workspacePath, repo, number);
       const stdout = await dependencies.request(
         buildApiArgs(`repos/${remote}/issues/${number}/timeline?per_page=100`, {
+          hostname: repo.host,
           cacheSeconds: DETAIL_CACHE_SECONDS,
           paginate: true,
         }),
         workspacePath,
+        repo.host,
       );
-      const issue = githubIssueCacheId(workspacePath, remote, number);
+      const issue = hostedIssueCacheId(workspacePath, repo, number);
       const fetchedAt = Date.now();
       const rows = parsePagedJson<GhEventPayload>(stdout).map((payload, index) => ({
         issueId: issue,
@@ -290,17 +307,17 @@ export function createGhIssueApi(dependencies: GhIssueApiDependencies) {
 
     async commentOnIssue(
       workspacePath: string,
-      remote: string,
+      repo: RepoRef,
       number: number,
       body: string,
-    ): Promise<GithubIssueCommentRow> {
-      validate(workspacePath, remote, number);
+    ): Promise<HostedIssueCommentRow> {
+      const remote = validate(workspacePath, repo, number);
       if (typeof body !== 'string' || body.trim().length === 0) {
         throw new Error('GitHub issue comment body required');
       }
       const stdout = await dependencies.request(
         [
-          'api',
+          ...ghApiPrefix(repo.host),
           '-X',
           'POST',
           `repos/${remote}/issues/${number}/comments`,
@@ -312,9 +329,10 @@ export function createGhIssueApi(dependencies: GhIssueApiDependencies) {
           `body=${body.trim()}`,
         ],
         workspacePath,
+        repo.host,
       );
       const row = mapComment(
-        githubIssueCacheId(workspacePath, remote, number),
+        hostedIssueCacheId(workspacePath, repo, number),
         JSON.parse(stdout.trim()) as GhCommentPayload,
       );
       await dependencies.store.upsertComment(row);
@@ -323,15 +341,15 @@ export function createGhIssueApi(dependencies: GhIssueApiDependencies) {
 
     async setIssueState(
       workspacePath: string,
-      remote: string,
+      repo: RepoRef,
       number: number,
       state: 'open' | 'closed',
-    ): Promise<GithubIssueRow> {
-      validate(workspacePath, remote, number);
+    ): Promise<HostedIssueRow> {
+      const remote = validate(workspacePath, repo, number);
       assertGithubWritableIssueState(state);
       const stdout = await dependencies.request(
         [
-          'api',
+          ...ghApiPrefix(repo.host),
           '-X',
           'PATCH',
           `repos/${remote}/issues/${number}`,
@@ -343,23 +361,24 @@ export function createGhIssueApi(dependencies: GhIssueApiDependencies) {
           `state=${state}`,
         ],
         workspacePath,
+        repo.host,
       );
-      const row = mapIssue(workspacePath, remote, JSON.parse(stdout.trim()) as GhIssuePayload);
-      await dependencies.store.upsertOne(row);
+      const row = mapIssue(workspacePath, repo, JSON.parse(stdout.trim()) as GhIssuePayload);
+      await dependencies.store.upsertOne(toStoredRow(repo, row));
       return row;
     },
 
-    async getPollCursor(workspacePath: string, remote: string): Promise<number | null> {
-      validate(workspacePath, remote);
-      return dependencies.store.getPollCursor(workspacePath, remote);
+    async getPollCursor(workspacePath: string, repo: RepoRef): Promise<number | null> {
+      validate(workspacePath, repo);
+      return dependencies.store.getPollCursor(workspacePath, cacheRemoteKey(repo));
     },
 
-    async setPollCursor(workspacePath: string, remote: string, cursor: number): Promise<void> {
-      validate(workspacePath, remote);
+    async setPollCursor(workspacePath: string, repo: RepoRef, cursor: number): Promise<void> {
+      validate(workspacePath, repo);
       if (!Number.isFinite(cursor) || cursor < 0) {
         throw new Error(`Invalid GitHub issue poll cursor: ${String(cursor)}`);
       }
-      await dependencies.store.setPollCursor(workspacePath, remote, cursor);
+      await dependencies.store.setPollCursor(workspacePath, cacheRemoteKey(repo), cursor);
     },
   };
 }

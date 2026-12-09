@@ -135,6 +135,36 @@ export class GhCliDetector {
   }
 
   /**
+   * Whether `gh` holds a login for `host` (`gh auth status --hostname <host>`,
+   * exit 0). Never throws: spawn errors, timeouts and non-zero exits are false.
+   * Spawned with `shell: true` like the other probes, so a host that is not a
+   * plain hostname is rejected rather than reaching the shell.
+   */
+  async isAuthedForHost(host: string): Promise<boolean> {
+    if (!/^[A-Za-z0-9._:-]+$/.test(host)) return false;
+    return new Promise((resolve) => {
+      try {
+        const env = { ...process.env, PATH: this.getEnhancedPath(), NO_COLOR: '1' };
+        const child = spawn(ghCommand(), ['auth', 'status', '--hostname', host], {
+          timeout: this.spawnTimeoutMs,
+          shell: true,
+          env,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        // Drain the pipes so a chatty gh cannot block on a full buffer.
+        child.stdout?.resume();
+        child.stderr?.resume();
+        // The spawn timeout kills the shell but gh may keep the pipes open, so
+        // answer on 'exit' rather than waiting for 'close'.
+        child.on('exit', (code) => resolve(code === 0));
+        child.on('error', () => resolve(false));
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
+  /**
    * Common-install-location PATH so we find `gh` even when it isn't on the
    * default Electron child-process PATH (especially on macOS GUI launches).
    */

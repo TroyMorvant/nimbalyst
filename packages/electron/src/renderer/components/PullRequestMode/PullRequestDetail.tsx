@@ -18,7 +18,7 @@ import {
   setPrModeLayoutAtom,
   type PrDetailTab,
 } from '../../store/atoms/pullRequests';
-import type { PullRequestRow } from '../../services/RendererPullRequestService';
+import type { ChangeRequestRow } from '../../services/RendererPullRequestService';
 import { PullRequestActions } from './PullRequestActions';
 import { PrTrackerStrip } from './PrTrackerStrip';
 import { ConversationTab } from './tabs/ConversationTab';
@@ -26,11 +26,12 @@ import { FilesChangedTab } from './tabs/FilesChangedTab';
 import { CommitsTab } from './tabs/CommitsTab';
 import { ChecksTab } from './tabs/ChecksTab';
 import type { PrTrackerContext } from './usePrTrackerContext';
+import { changeWebUrl, PROVIDER_UI, type RepoRef } from '../../../shared/sourceHost';
 
 interface PullRequestDetailProps {
   workspaceId: string;
-  remote: string;
-  pr: PullRequestRow;
+  repo: RepoRef;
+  pr: ChangeRequestRow;
   /** Tracker items + linked sessions for this PR, resolved by the mode. */
   trackerContext: PrTrackerContext;
   onClose: () => void;
@@ -42,23 +43,20 @@ interface PullRequestDetailProps {
   onOpenInWorktree?: () => void;
 }
 
-const TABS: { id: PrDetailTab; label: string }[] = [
-  { id: 'conversation', label: 'Conversation' },
-  { id: 'files', label: 'Files Changed' },
-  { id: 'commits', label: 'Commits' },
-  { id: 'checks', label: 'Checks' },
-];
+function detailTabs(checksName: string): { id: PrDetailTab; label: string }[] {
+  return [
+    { id: 'conversation', label: 'Conversation' },
+    { id: 'files', label: 'Files Changed' },
+    { id: 'commits', label: 'Commits' },
+    { id: 'checks', label: checksName },
+  ];
+}
 
 const DETAIL_POLL_MS = 60_000;
 
-function htmlUrlOf(pr: PullRequestRow): string | null {
-  const raw = pr.raw as { html_url?: unknown } | null;
-  return raw && typeof raw.html_url === 'string' ? raw.html_url : null;
-}
-
 export function PullRequestDetail({
   workspaceId,
-  remote,
+  repo,
   pr,
   trackerContext,
   onClose,
@@ -78,7 +76,9 @@ export function PullRequestDetail({
     return () => clearInterval(timer);
   }, [pr.id]);
 
-  const htmlUrl = htmlUrlOf(pr);
+  const ui = PROVIDER_UI[repo.provider];
+  const prRef = `${ui.changeNumberPrefix}${pr.number}`;
+  const htmlUrl = changeWebUrl(pr.raw, repo, pr.number);
 
   return (
     <div className="pr-detail flex flex-col h-full w-full overflow-hidden bg-nim" data-testid="pr-detail">
@@ -87,7 +87,7 @@ export function PullRequestDetail({
         <div className="flex items-start gap-2 px-4 pt-3">
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 text-sm">
-              <span className="text-nim-faint font-mono">#{pr.number}</span>
+              <span className="text-nim-faint font-mono">{prRef}</span>
               <span className="text-nim font-medium truncate">{pr.title}</span>
             </div>
             <div className="flex items-center gap-2 mt-1 text-[11px] text-nim-faint">
@@ -100,7 +100,7 @@ export function PullRequestDetail({
           <div className="flex items-center gap-2 shrink-0">
             <PullRequestActions
               workspaceId={workspaceId}
-              remote={remote}
+              repo={repo}
               pr={pr}
               refreshToken={refreshToken}
               onActed={() => setRefreshToken((t) => t + 1)}
@@ -109,27 +109,25 @@ export function PullRequestDetail({
               className="flex items-center gap-1 px-2 py-1 text-xs text-nim-muted hover:text-nim border border-nim rounded transition-colors"
               onClick={onStartReviewSession}
               data-testid="pr-start-review-session"
-              title={`Review #${pr.number} with AI`}
+              title={`Review ${prRef} with AI`}
             >
               <MaterialSymbol icon="chat" size={14} />
               Review with AI
             </button>
-            {htmlUrl && (
-              <button
-                className="flex items-center gap-1 px-2 py-1 text-xs text-nim-muted hover:text-nim border border-nim rounded transition-colors"
-                onClick={() => window.electronAPI?.openExternal(htmlUrl)}
-                title="Open on GitHub"
-              >
-                <MaterialSymbol icon="open_in_new" size={14} />
-                GitHub
-              </button>
-            )}
+            <button
+              className="flex items-center gap-1 px-2 py-1 text-xs text-nim-muted hover:text-nim border border-nim rounded transition-colors"
+              onClick={() => window.electronAPI?.openExternal(htmlUrl)}
+              title={ui.openOnLabel}
+            >
+              <MaterialSymbol icon="open_in_new" size={14} />
+              {ui.providerName}
+            </button>
             {onOpenInWorktree && (
               <button
                 className="flex items-center gap-1 px-2 py-1 text-xs bg-nim-primary text-nim-on-primary hover:bg-nim-primary-hover rounded transition-colors"
                 onClick={onOpenInWorktree}
                 data-testid="pr-open-in-worktree"
-                title="Create a worktree on this PR's branch"
+                title={`Create a worktree on this ${ui.changeShort}'s branch`}
               >
                 <MaterialSymbol icon="account_tree" size={14} />
                 Open in Worktree
@@ -141,7 +139,7 @@ export function PullRequestDetail({
         {/* Tracker / session context for this PR */}
         <div className="mt-1.5">
           <PrTrackerStrip
-            remote={remote}
+            remote={repo.path}
             prNumber={pr.number}
             context={trackerContext}
             prState={pr.state}
@@ -151,7 +149,7 @@ export function PullRequestDetail({
 
         {/* Tab bar */}
         <div className="flex items-center gap-1 px-3 mt-2">
-          {TABS.map((tab) => (
+          {detailTabs(ui.checksName).map((tab) => (
             <button
               key={tab.id}
               data-testid={`pr-tab-${tab.id}`}
@@ -171,16 +169,16 @@ export function PullRequestDetail({
       {/* Body */}
       <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
         {activeTab === 'conversation' && (
-          <ConversationTab workspaceId={workspaceId} remote={remote} pr={pr} refreshToken={refreshToken} />
+          <ConversationTab workspaceId={workspaceId} repo={repo} pr={pr} refreshToken={refreshToken} />
         )}
         {activeTab === 'files' && (
-          <FilesChangedTab workspaceId={workspaceId} remote={remote} pr={pr} refreshToken={refreshToken} />
+          <FilesChangedTab workspaceId={workspaceId} repo={repo} pr={pr} refreshToken={refreshToken} />
         )}
         {activeTab === 'commits' && (
-          <CommitsTab workspaceId={workspaceId} remote={remote} pr={pr} refreshToken={refreshToken} />
+          <CommitsTab workspaceId={workspaceId} repo={repo} pr={pr} refreshToken={refreshToken} />
         )}
         {activeTab === 'checks' && (
-          <ChecksTab workspaceId={workspaceId} remote={remote} pr={pr} refreshToken={refreshToken} />
+          <ChecksTab workspaceId={workspaceId} repo={repo} pr={pr} refreshToken={refreshToken} />
         )}
       </div>
     </div>

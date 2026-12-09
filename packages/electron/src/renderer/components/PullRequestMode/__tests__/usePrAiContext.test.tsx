@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { PullRequestRow } from '../../../services/RendererPullRequestService';
+import type { RepoRef } from '../../../../shared/sourceHost';
+import type { ChangeRequestRow } from '../../../services/RendererPullRequestService';
 import {
   dismissEditorContextItem,
   getEditorContextEntry,
@@ -11,8 +12,9 @@ import {
 import { buildPrContextItem, prContextPath } from '../prFormat';
 import { usePrAiContext } from '../usePrAiContext';
 
-const remote = 'nimbalyst/nimbalyst';
-const pr: PullRequestRow = {
+const repo: RepoRef = { provider: 'github', host: 'github.com', path: 'nimbalyst/nimbalyst' };
+const remote = repo.path;
+const pr: ChangeRequestRow = {
   id: 'pr-1408',
   workspaceId: '/workspace',
   remote,
@@ -50,7 +52,7 @@ afterEach(() => {
 
 describe('PR AI context', () => {
   it('builds a compact PR identity item without the body or diff', () => {
-    const item = buildPrContextItem(remote, pr);
+    const item = buildPrContextItem(repo, pr);
 
     expect(item).toMatchObject({
       id: 'pr-1408',
@@ -69,8 +71,8 @@ describe('PR AI context', () => {
 
   it('publishes, replaces, deactivates, and clears the selected PR context', async () => {
     const { result, rerender, unmount } = renderHook(
-      ({ selectedPr, isActive }: { selectedPr: PullRequestRow | null; isActive: boolean }) =>
-        usePrAiContext(remote, selectedPr, isActive),
+      ({ selectedPr, isActive }: { selectedPr: ChangeRequestRow | null; isActive: boolean }) =>
+        usePrAiContext(repo, selectedPr, isActive),
       { initialProps: { selectedPr: pr, isActive: true } },
     );
 
@@ -104,8 +106,8 @@ describe('PR AI context', () => {
 
   it('preserves a dismissed PR chip across payload-only refreshes', () => {
     const { rerender, unmount } = renderHook(
-      ({ selectedPr }: { selectedPr: PullRequestRow }) =>
-        usePrAiContext(remote, selectedPr, true),
+      ({ selectedPr }: { selectedPr: ChangeRequestRow }) =>
+        usePrAiContext(repo, selectedPr, true),
       { initialProps: { selectedPr: pr } },
     );
     const path = prContextPath(remote, 1408);

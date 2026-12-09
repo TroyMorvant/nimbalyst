@@ -1011,7 +1011,7 @@ export class GitStatusService {
    * Returns null when no candidate exists, when git is unavailable, or when
    * none of the candidate URLs can be parsed.
    */
-  async parseGitHubRemote(workspacePath: string): Promise<{ remote: string; host: string } | null> {
+  async detectSourceRemote(workspacePath: string): Promise<{ host: string; path: string } | null> {
     if (!workspacePath) {
       return null;
     }
@@ -1108,7 +1108,7 @@ async function getPreferredRemoteNames(workspacePath: string): Promise<string[]>
 }
 
 /**
- * Pure helper that parses a git remote URL into `{ remote, host }`.
+ * Pure helper that parses a git remote URL into `{ host, path }` (full project path, any depth).
  *
  * Exported for unit testing and reuse by IPC handlers. Supports the four
  * shapes git itself emits:
@@ -1120,24 +1120,26 @@ async function getPreferredRemoteNames(workspacePath: string): Promise<string[]>
  * Returns null when the URL doesn't resemble a git host URL or the path
  * doesn't carry an `owner/repo` segment.
  */
-export function parseGitRemoteUrl(url: string): { remote: string; host: string } | null {
+export function parseGitRemoteUrl(url: string): { host: string; path: string } | null {
   if (!url) return null;
 
-  // SSH shorthand: git@host:owner/repo(.git)
-  const sshMatch = url.match(/^(?:[\w.-]+@)?([\w.-]+):([\w.-]+\/[\w.-]+?)(?:\.git)?$/);
-  if (sshMatch) {
-    return { host: sshMatch[1], remote: sshMatch[2] };
+  const toResult = (host: string, rawPath: string) => {
+    const segments = rawPath.replace(/\/+$/, '').replace(/\.git$/, '').split('/');
+    if (!host || segments.length < 2 || segments.some((segment) => !segment)) return null;
+    return { host: host.toLowerCase(), path: segments.join('/') };
+  };
+
+  // SSH shorthand: git@host:group/sub/repo(.git). A `scheme://` URL is never shorthand.
+  if (!url.includes('://')) {
+    const sshMatch = url.match(/^(?:[\w.-]+@)?([\w.-]+):(\/?[\w.-]+(?:\/[\w.-]+)+)\/?$/);
+    if (!sshMatch) return null;
+    return toResult(sshMatch[1], sshMatch[2].replace(/^\//, ''));
   }
 
-  // ssh:// or https:// URL
+  // ssh:// or https:// URL (URL.hostname already excludes port and userinfo)
   try {
     const parsed = new URL(url);
-    const segments = parsed.pathname.replace(/^\//, '').split('/');
-    if (segments.length < 2) return null;
-    const owner = segments[0];
-    const repo = segments[1].replace(/\.git$/, '');
-    if (!owner || !repo) return null;
-    return { host: parsed.hostname, remote: `${owner}/${repo}` };
+    return toResult(parsed.hostname, parsed.pathname.replace(/^\//, ''));
   } catch {
     return null;
   }

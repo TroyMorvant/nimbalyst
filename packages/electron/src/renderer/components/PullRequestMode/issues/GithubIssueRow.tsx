@@ -13,13 +13,13 @@
 import type { JSX } from 'react';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import type { TrackerRecord } from '@nimbalyst/runtime/core/TrackerRecord';
-import type { GithubIssueRow as GithubIssueRowData } from '../../../services/RendererGithubIssueService';
+import type { HostedIssueRow } from '../../../services/RendererGithubIssueService';
 import { formatRelative } from '../prFormat';
-import { GithubTrackerBadge } from '../githubTrackerBadge';
+import { SourceHostTrackerBadge } from '../sourceHostTrackerBadge';
 import { githubLabelStyle } from './issueFormat';
 
 interface GithubIssueRowProps {
-  issue: GithubIssueRowData;
+  issue: HostedIssueRow;
   selected: boolean;
   onSelect: (id: string) => void;
   /** This issue's `github-issue` overlay; null when it has no local state. */
@@ -95,7 +95,7 @@ export function GithubIssueRow({
                 title="Has linked sessions"
               />
             )}
-            {overlay && <GithubTrackerBadge record={overlay} compact markerClass="issue-tracker-badge" />}
+            {overlay && <SourceHostTrackerBadge record={overlay} compact markerClass="issue-tracker-badge" />}
             {issue.commentsCount > 0 && (
               <span className="flex items-center gap-0.5" title={`${issue.commentsCount} comments`}>
                 <MaterialSymbol icon="chat_bubble" size={12} />

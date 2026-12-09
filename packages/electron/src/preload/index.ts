@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { createIpcSubscriber } from './ipcSubscriptions.ts';
 import {ClaudeForWindowsInstallation} from "../main/services/CLIManager.ts";
 import type { GhCliStatus } from '../main/services/GhCliDetector.ts';
+import type { ProviderId, RepoRef } from '../shared/sourceHost.ts';
 import type { ProjectMoveJob } from '../main/ipc/ProjectMigrationHandlers.ts';
 import type { GitStatusChangedPayload } from '../main/services/GitStatusRefreshCoordinator.ts';
 import type {
@@ -1620,6 +1621,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // PR review panel — gh CLI status (Phase A of issue #307)
   ghCliStatus: () => ipcRenderer.invoke('pr:gh-status'),
   ghCliRefreshStatus: () => ipcRenderer.invoke('pr:gh-refresh-status'),
+  prCliStatus: (provider: ProviderId, host: string) => ipcRenderer.invoke('pr:cli-status', provider, host),
+  prCliRefreshStatus: (provider: ProviderId, host: string) =>
+    ipcRenderer.invoke('pr:cli-refresh-status', provider, host),
   onGhCliStatusChanged: (callback: (status: GhCliStatus) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, status: GhCliStatus) => callback(status);
     ipcRenderer.on('pr:gh-status-changed', handler);
@@ -1629,54 +1633,62 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // PR review panel — GitHub API via `gh api` (Phase C of issue #307)
   prDetectRemote: (workspacePath: string) =>
     ipcRenderer.invoke('pr:detect-remote', workspacePath),
-  prList: (workspaceId: string, remote: string, filters?: unknown) =>
-    ipcRenderer.invoke('pr:list', workspaceId, remote, filters),
-  prGet: (workspaceId: string, remote: string, number: number) =>
-    ipcRenderer.invoke('pr:get', workspaceId, remote, number),
-  prFiles: (workspaceId: string, remote: string, number: number) =>
-    ipcRenderer.invoke('pr:files', workspaceId, remote, number),
-  prFileContents: (workspaceId: string, remote: string, ref: string, path: string) =>
-    ipcRenderer.invoke('pr:file-contents', workspaceId, remote, ref, path),
-  prCommits: (workspaceId: string, remote: string, number: number) =>
-    ipcRenderer.invoke('pr:commits', workspaceId, remote, number),
-  prChecks: (workspaceId: string, remote: string, number: number) =>
-    ipcRenderer.invoke('pr:checks', workspaceId, remote, number),
-  prConversation: (workspaceId: string, remote: string, number: number) =>
-    ipcRenderer.invoke('pr:conversation', workspaceId, remote, number),
-  prConversationRefresh: (workspaceId: string, remote: string, number: number) =>
-    ipcRenderer.invoke('pr:conversation', workspaceId, remote, number, true),
-  prReviewThreads: (workspaceId: string, remote: string, number: number) =>
-    ipcRenderer.invoke('pr:review-threads', workspaceId, remote, number),
-  prRefresh: (workspaceId: string, remote: string, number?: number) =>
-    ipcRenderer.invoke('pr:refresh', workspaceId, remote, number),
+  sourceHostResolve: (workspacePath: string, opts: { probe: boolean; refresh?: boolean }) =>
+    ipcRenderer.invoke('source-host:resolve', workspacePath, opts),
+  sourceHostGetOverride: (workspacePath: string) =>
+    ipcRenderer.invoke('source-host:get-override', workspacePath),
+  sourceHostSetOverride: (
+    workspacePath: string,
+    value: { provider: ProviderId | 'none'; apiHost?: string } | null,
+  ) => ipcRenderer.invoke('source-host:set-override', workspacePath, value),
+  prList: (workspaceId: string, repo: RepoRef, filters?: unknown) =>
+    ipcRenderer.invoke('pr:list', workspaceId, repo, filters),
+  prGet: (workspaceId: string, repo: RepoRef, number: number) =>
+    ipcRenderer.invoke('pr:get', workspaceId, repo, number),
+  prFiles: (workspaceId: string, repo: RepoRef, number: number) =>
+    ipcRenderer.invoke('pr:files', workspaceId, repo, number),
+  prFileContents: (workspaceId: string, repo: RepoRef, ref: string, path: string) =>
+    ipcRenderer.invoke('pr:file-contents', workspaceId, repo, ref, path),
+  prCommits: (workspaceId: string, repo: RepoRef, number: number) =>
+    ipcRenderer.invoke('pr:commits', workspaceId, repo, number),
+  prChecks: (workspaceId: string, repo: RepoRef, number: number) =>
+    ipcRenderer.invoke('pr:checks', workspaceId, repo, number),
+  prConversation: (workspaceId: string, repo: RepoRef, number: number) =>
+    ipcRenderer.invoke('pr:conversation', workspaceId, repo, number),
+  prConversationRefresh: (workspaceId: string, repo: RepoRef, number: number) =>
+    ipcRenderer.invoke('pr:conversation', workspaceId, repo, number, true),
+  prReviewThreads: (workspaceId: string, repo: RepoRef, number: number) =>
+    ipcRenderer.invoke('pr:review-threads', workspaceId, repo, number),
+  prRefresh: (workspaceId: string, repo: RepoRef, number?: number) =>
+    ipcRenderer.invoke('pr:refresh', workspaceId, repo, number),
 
   // PR review panel — review/merge actions + access control (issue #307)
-  prPermissions: (workspaceId: string, remote: string, number: number) =>
-    ipcRenderer.invoke('pr:permissions', workspaceId, remote, number),
-  prApprove: (workspaceId: string, remote: string, number: number, body?: string) =>
-    ipcRenderer.invoke('pr:approve', workspaceId, remote, number, body),
-  prComment: (workspaceId: string, remote: string, number: number, body: string) =>
-    ipcRenderer.invoke('pr:comment', workspaceId, remote, number, body),
+  prPermissions: (workspaceId: string, repo: RepoRef, number: number) =>
+    ipcRenderer.invoke('pr:permissions', workspaceId, repo, number),
+  prApprove: (workspaceId: string, repo: RepoRef, number: number, body?: string) =>
+    ipcRenderer.invoke('pr:approve', workspaceId, repo, number, body),
+  prComment: (workspaceId: string, repo: RepoRef, number: number, body: string) =>
+    ipcRenderer.invoke('pr:comment', workspaceId, repo, number, body),
   prMerge: (
     workspaceId: string,
-    remote: string,
+    repo: RepoRef,
     number: number,
     method: string,
     commitTitle?: string,
     commitMessage?: string,
-  ) => ipcRenderer.invoke('pr:merge', workspaceId, remote, number, method, commitTitle, commitMessage),
+  ) => ipcRenderer.invoke('pr:merge', workspaceId, repo, number, method, commitTitle, commitMessage),
 
   // PR review panel — polling scheduler (Phase D of issue #307)
-  prStartPolling: (workspacePath: string, workspaceId: string, remote: string) =>
-    ipcRenderer.invoke('pr:start-polling', workspacePath, workspaceId, remote),
+  prStartPolling: (workspacePath: string, workspaceId: string, repo: RepoRef) =>
+    ipcRenderer.invoke('pr:start-polling', workspacePath, workspaceId, repo),
   prStopPolling: (workspacePath: string) =>
     ipcRenderer.invoke('pr:stop-polling', workspacePath),
   prPollNow: (workspacePath: string) =>
     ipcRenderer.invoke('pr:poll-now', workspacePath),
   prFocus: (workspacePath: string, focused: boolean) =>
     ipcRenderer.send('pr:focus', { workspacePath, focused }),
-  prOpenWorktree: (workspacePath: string, remote: string, number: number) =>
-    ipcRenderer.invoke('pr:open-worktree', workspacePath, remote, number),
+  prOpenWorktree: (workspacePath: string, repo: RepoRef, number: number) =>
+    ipcRenderer.invoke('pr:open-worktree', workspacePath, repo, number),
 
   // PR review panel — per-project gh account selection (issue #307)
   prGhAccounts: () => ipcRenderer.invoke('pr:gh-accounts'),

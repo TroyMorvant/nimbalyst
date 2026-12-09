@@ -7,16 +7,17 @@ import type {
   GithubIssueOverlayResult,
 } from "../../main/services/GithubIssueOverlayService";
 import type {
-  GithubIssueCommentRow as MainGithubIssueCommentRow,
-  GithubIssueEventRow as MainGithubIssueEventRow,
-  GithubIssueListFilters as MainGithubIssueListFilters,
-  GithubIssueRow as MainGithubIssueRow,
+  HostedIssueCommentRow as MainHostedIssueCommentRow,
+  HostedIssueEventRow as MainHostedIssueEventRow,
+  HostedIssueListFilters as MainHostedIssueListFilters,
+  HostedIssueRow as MainHostedIssueRow,
 } from "../../main/services/GithubIssuesStore";
+import type { RepoRef } from "../../shared/sourceHost";
 
-export type GithubIssueRow = MainGithubIssueRow;
-export type GithubIssueCommentRow = MainGithubIssueCommentRow;
-export type GithubIssueEventRow = MainGithubIssueEventRow;
-export type GithubIssueListFilters = MainGithubIssueListFilters;
+export type HostedIssueRow = MainHostedIssueRow;
+export type HostedIssueCommentRow = MainHostedIssueCommentRow;
+export type HostedIssueEventRow = MainHostedIssueEventRow;
+export type HostedIssueListFilters = MainHostedIssueListFilters;
 export type GithubIssueRefreshOptions = GithubIssueListOptions;
 export type { GithubIssueAdoptionResult };
 export type { GithubIssueOverlayResult };
@@ -50,71 +51,71 @@ function unwrap<T>(response: IPCResponse<T>, channel: string): T {
 export class RendererGithubIssueService {
   async list(
     workspacePath: string,
-    remote: string,
-    filters?: GithubIssueListFilters
-  ): Promise<GithubIssueRow[]> {
+    repo: RepoRef,
+    filters?: HostedIssueListFilters
+  ): Promise<HostedIssueRow[]> {
     return unwrap(
-      await api().invoke("issue:list", workspacePath, remote, filters),
+      await api().invoke("issue:list", workspacePath, repo, filters),
       "issue:list"
     );
   }
 
   async get(
     workspacePath: string,
-    remote: string,
+    repo: RepoRef,
     number: number
-  ): Promise<GithubIssueRow> {
+  ): Promise<HostedIssueRow> {
     return unwrap(
-      await api().invoke("issue:get", workspacePath, remote, number),
+      await api().invoke("issue:get", workspacePath, repo, number),
       "issue:get"
     );
   }
 
   async comments(
     workspacePath: string,
-    remote: string,
+    repo: RepoRef,
     number: number
-  ): Promise<GithubIssueCommentRow[]> {
+  ): Promise<HostedIssueCommentRow[]> {
     return unwrap(
-      await api().invoke("issue:comments", workspacePath, remote, number),
+      await api().invoke("issue:comments", workspacePath, repo, number),
       "issue:comments"
     );
   }
 
   async timeline(
     workspacePath: string,
-    remote: string,
+    repo: RepoRef,
     number: number
-  ): Promise<GithubIssueEventRow[]> {
+  ): Promise<HostedIssueEventRow[]> {
     return unwrap(
-      await api().invoke("issue:timeline", workspacePath, remote, number),
+      await api().invoke("issue:timeline", workspacePath, repo, number),
       "issue:timeline"
     );
   }
 
   async comment(
     workspacePath: string,
-    remote: string,
+    repo: RepoRef,
     number: number,
     body: string
-  ): Promise<GithubIssueCommentRow> {
+  ): Promise<HostedIssueCommentRow> {
     return unwrap(
-      await api().invoke("issue:comment", workspacePath, remote, number, body),
+      await api().invoke("issue:comment", workspacePath, repo, number, body),
       "issue:comment"
     );
   }
 
   async setState(
     workspacePath: string,
-    remote: string,
+    repo: RepoRef,
     number: number,
     state: "open" | "closed"
-  ): Promise<GithubIssueRow> {
+  ): Promise<HostedIssueRow> {
     return unwrap(
       await api().invoke(
         "issue:set-state",
         workspacePath,
-        remote,
+        repo,
         number,
         state
       ),
@@ -124,11 +125,11 @@ export class RendererGithubIssueService {
 
   async refresh(
     workspacePath: string,
-    remote: string,
+    repo: RepoRef,
     options: GithubIssueRefreshOptions = { state: "all" }
-  ): Promise<GithubIssueRow[]> {
+  ): Promise<HostedIssueRow[]> {
     return unwrap(
-      await api().invoke("issue:refresh", workspacePath, remote, options),
+      await api().invoke("issue:refresh", workspacePath, repo, options),
       "issue:refresh"
     );
   }
@@ -142,12 +143,12 @@ export class RendererGithubIssueService {
 
   async adopt(
     workspacePath: string,
-    remote: string,
+    repo: RepoRef,
     number: number,
     options: { primaryType?: string } = {}
   ): Promise<GithubIssueAdoptionResult> {
     return unwrap(
-      await api().invoke("issue:adopt", workspacePath, remote, number, options),
+      await api().invoke("issue:adopt", workspacePath, repo, number, options),
       "issue:adopt"
     );
   }

@@ -8,7 +8,10 @@
  * See nimbalyst-local/plans/help-content-inventory.md for the full inventory.
  */
 
+import { store } from '@nimbalyst/runtime/store';
 import { KeyboardShortcuts } from '../../shared/KeyboardShortcuts';
+import { activeWorkspacePathAtom } from '../store/atoms/openProjects';
+import { providerUiFor, sourceHostAtom } from '../store/atoms/pullRequests';
 import { CANVAS_HELP_CONTENT } from '@nimbalyst/runtime/canvas/canvasHelpContent';
 import { getRegisteredPanels } from '../extensions/panels/PanelRegistry';
 import { getRegisteredKeybindings } from '../extensions/commands/ExtensionCommandRegistry';
@@ -383,10 +386,14 @@ export const HelpContent: Record<string, HelpEntry> = {
     body: "Your organization's inbox, rooms and direct messages, for the organization this project belongs to.",
     shortcut: KeyboardShortcuts.view.orgMode,
   },
-  'pr-review-mode-button': {
-    title: 'GitHub',
-    body: 'Work this project\'s GitHub without leaving the app: browse pull requests and issues, read diffs and conversation, and hand either to an agent.',
-    shortcut: KeyboardShortcuts.view.prReviewMode,
+  // Resolved per read so the title names the active workspace's provider.
+  get 'pr-review-mode-button'(): HelpEntry {
+    const ui = providerUiFor(store.get(sourceHostAtom), store.get(activeWorkspacePathAtom));
+    return {
+      title: ui.providerName,
+      body: `Work this project's ${ui.providerName} without leaving the app: browse ${ui.changeNamePlural.toLowerCase()} and issues, read diffs and conversation, and hand either to an agent.`,
+      shortcut: KeyboardShortcuts.view.prReviewMode,
+    };
   },
 
   // ============================================================================

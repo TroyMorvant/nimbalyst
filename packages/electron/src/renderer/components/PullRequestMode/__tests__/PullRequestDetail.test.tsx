@@ -2,7 +2,7 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { PullRequestRow } from '../../../services/RendererPullRequestService';
+import type { ChangeRequestRow } from '../../../services/RendererPullRequestService';
 import { PullRequestDetail } from '../PullRequestDetail';
 import { buildReviewContributionDraft } from '../prFormat';
 
@@ -19,7 +19,7 @@ vi.mock('../tabs/ChecksTab', () => ({ ChecksTab: () => null }));
 
 afterEach(cleanup);
 
-const pr: PullRequestRow = {
+const pr: ChangeRequestRow = {
   id: 'pr-809',
   workspaceId: '/workspace',
   remote: 'nimbalyst/nimbalyst',
@@ -56,7 +56,7 @@ describe('PullRequestDetail review session action', () => {
     render(
       <PullRequestDetail
         workspaceId="/workspace"
-        remote="nimbalyst/nimbalyst"
+        repo={{ provider: 'github', host: 'github.com', path: 'nimbalyst/nimbalyst' }}
         pr={pr}
         onClose={() => undefined}
         onStartReviewSession={onStartReviewSession}
@@ -73,7 +73,7 @@ describe('PullRequestDetail review session action', () => {
   // slash command that shipped builds answer with "Unknown command". The draft
   // must stand on its own and must not lead with a slash command.
   it('builds a self-contained review draft carrying the PR url', () => {
-    const draft = buildReviewContributionDraft('nimbalyst/nimbalyst', 809);
+    const draft = buildReviewContributionDraft({ provider: 'github', host: 'github.com', path: 'nimbalyst/nimbalyst' }, 809);
 
     expect(draft).toContain('https://github.com/nimbalyst/nimbalyst/pull/809');
     expect(draft.trimStart().startsWith('/')).toBe(false);

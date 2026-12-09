@@ -16,23 +16,24 @@ import { useEffect, useState } from 'react';
 import { MaterialSymbol, MarkdownRenderer } from '@nimbalyst/runtime';
 import {
   getPullRequestService,
-  type PullRequestRow,
+  type ChangeRequestRow,
   type PullRequestTimelineEntry,
   type ReviewThread,
 } from '../../../services/RendererPullRequestService';
 import { formatRelative } from '../prFormat';
+import { PROVIDER_UI, type RepoRef } from '../../../../shared/sourceHost';
 
 interface ConversationTabProps {
   workspaceId: string;
-  remote: string;
-  pr: PullRequestRow;
+  repo: RepoRef;
+  pr: ChangeRequestRow;
   /** Bumps to force a reload (detail-level poll). */
   refreshToken: number;
 }
 
 export function ConversationTab({
   workspaceId,
-  remote,
+  repo,
   pr,
   refreshToken,
 }: ConversationTabProps): JSX.Element {
@@ -50,7 +51,7 @@ export function ConversationTab({
     setLoading(true);
     setError(null);
     getPullRequestService()
-      .conversation(workspaceId, remote, pr.number)
+      .conversation(workspaceId, repo, pr.number)
       .then((entries) => {
         if (!cancelled) setTimeline(entries);
       })
@@ -63,14 +64,14 @@ export function ConversationTab({
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, remote, pr.number, refreshToken]);
+  }, [workspaceId, repo, pr.number, refreshToken]);
 
   // Review threads load independently — a GraphQL failure shouldn't blank the
   // rest of the tab.
   useEffect(() => {
     let cancelled = false;
     getPullRequestService()
-      .reviewThreads(workspaceId, remote, pr.number)
+      .reviewThreads(workspaceId, repo, pr.number)
       .then((res) => {
         if (cancelled) return;
         setThreads(res.threads);
@@ -85,7 +86,7 @@ export function ConversationTab({
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, remote, pr.number, refreshToken]);
+  }, [workspaceId, repo, pr.number, refreshToken]);
 
   const unresolvedCount = threads.filter((t) => !t.isResolved).length;
 
@@ -96,10 +97,10 @@ export function ConversationTab({
     setSubmitting(true);
     setSubmitError(null);
     try {
-      await getPullRequestService().comment(workspaceId, remote, pr.number, body);
+      await getPullRequestService().comment(workspaceId, repo, pr.number, body);
       const refreshed = await getPullRequestService().refreshConversation(
         workspaceId,
-        remote,
+        repo,
         pr.number,
       );
       setTimeline(refreshed);
@@ -111,6 +112,8 @@ export function ConversationTab({
     }
   };
 
+  const changeLower = PROVIDER_UI[repo.provider].changeName.toLowerCase();
+
   return (
     <div className="pr-conversation-tab block p-4 space-y-3 overflow-y-auto flex-1 min-h-0" data-testid="pr-conversation-tab">
       {/* ---- Description (the PR body) ---- */}
@@ -118,7 +121,7 @@ export function ConversationTab({
       <div className="border border-nim rounded-md overflow-hidden">
         <div className="flex items-center gap-2 px-3 py-2 bg-nim-secondary border-b border-nim text-xs text-nim-muted">
           {pr.authorLogin && <span className="font-medium text-nim">{pr.authorLogin}</span>}
-          <span>opened this pull request</span>
+          <span>opened this {changeLower}</span>
           <span className="ml-auto">{formatRelative(pr.createdAt)}</span>
         </div>
         <div className="px-3 py-2 text-sm text-nim select-text">
@@ -166,7 +169,7 @@ export function ConversationTab({
           <textarea
             value={draftComment}
             onChange={(e) => setDraftComment(e.target.value)}
-            placeholder="Leave a comment on this pull request"
+            placeholder={`Leave a comment on this ${changeLower}`}
             rows={4}
             data-testid="pr-comment-input"
             className="nim-input w-full resize-y text-sm min-h-[96px]"

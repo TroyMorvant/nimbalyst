@@ -1,29 +1,30 @@
 import { useMemo } from 'react';
-import type { PullRequestRow } from '../../services/RendererPullRequestService';
+import type { RepoRef } from '../../../shared/sourceHost';
+import type { ChangeRequestRow } from '../../services/RendererPullRequestService';
 import { buildPrContextItem, prContextPath } from './prFormat';
 import {
-  useGithubPanelAiContext,
-  type GithubPanelAiContext,
-} from './useGithubPanelAiContext';
+  useSourceHostPanelAiContext,
+  type SourceHostPanelAiContext,
+} from './useSourceHostPanelAiContext';
 
-export type PrAiContext = GithubPanelAiContext;
+export type PrAiContext = SourceHostPanelAiContext;
 
 /**
  * Publish the visible PR through the editor-context store using a synthetic
  * path, keeping the chat chip scoped to PR mode and clearing it while hidden.
  */
 export function usePrAiContext(
-  remote: string | null,
-  selectedPr: PullRequestRow | null,
+  repo: RepoRef | null,
+  selectedPr: ChangeRequestRow | null,
   isActive: boolean,
 ): PrAiContext {
-  const path = isActive && remote && selectedPr
-    ? prContextPath(remote, selectedPr.number)
+  const path = isActive && repo && selectedPr
+    ? prContextPath(repo.path, selectedPr.number)
     : '';
   const item = useMemo(
-    () => remote && selectedPr ? buildPrContextItem(remote, selectedPr) : null,
-    [remote, selectedPr],
+    () => repo && selectedPr ? buildPrContextItem(repo, selectedPr) : null,
+    [repo, selectedPr],
   );
 
-  return useGithubPanelAiContext(path, item, 'pull-request');
+  return useSourceHostPanelAiContext(path, item, 'pull-request');
 }

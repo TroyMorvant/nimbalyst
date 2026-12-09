@@ -16,21 +16,22 @@ import {
 } from '../../../../store/atoms/githubIssues';
 import {
   getGithubIssueService,
-  type GithubIssueRow,
+  type HostedIssueRow,
 } from '../../../../services/RendererGithubIssueService';
 import { formatRelative } from '../../prFormat';
+import type { RepoRef } from '../../../../../shared/sourceHost';
 
 interface IssueConversationTabProps {
   workspaceId: string;
-  remote: string;
-  issue: GithubIssueRow;
+  repo: RepoRef;
+  issue: HostedIssueRow;
   /** Bumps to force a reload (detail-level poll). */
   refreshToken: number;
 }
 
 export function IssueConversationTab({
   workspaceId,
-  remote,
+  repo,
   issue,
   refreshToken,
 }: IssueConversationTabProps): JSX.Element {
@@ -46,7 +47,7 @@ export function IssueConversationTab({
     setLoading(true);
     setError(null);
     getGithubIssueService()
-      .comments(workspaceId, remote, issue.number)
+      .comments(workspaceId, repo, issue.number)
       .then((rows) => {
         if (!cancelled) setComments(rows);
       })
@@ -62,7 +63,7 @@ export function IssueConversationTab({
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, remote, issue.number, refreshToken, setComments, setLoading, setError]);
+  }, [workspaceId, repo, issue.number, refreshToken, setComments, setLoading, setError]);
 
   // The atom is global and still holds the previous selection's comments while
   // this one loads. Each row names the issue it was fetched for, so gate on

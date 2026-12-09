@@ -28,7 +28,7 @@ export interface GithubIssueMilestone {
   state: 'open' | 'closed';
 }
 
-export interface GithubIssueRow {
+export interface HostedIssueRow {
   id: string;
   workspacePath: string;
   remote: string;
@@ -52,7 +52,7 @@ export interface GithubIssueRow {
   fetchedAt: number;
 }
 
-export interface GithubIssueCommentRow {
+export interface HostedIssueCommentRow {
   issueId: string;
   id: string;
   authorLogin: string | null;
@@ -66,7 +66,7 @@ export interface GithubIssueCommentRow {
   fetchedAt: number;
 }
 
-export interface GithubIssueEventRow {
+export interface HostedIssueEventRow {
   issueId: string;
   id: string;
   event: string;
@@ -77,7 +77,7 @@ export interface GithubIssueEventRow {
   fetchedAt: number;
 }
 
-export interface GithubIssueListFilters {
+export interface HostedIssueListFilters {
   state?: 'open' | 'closed' | 'all';
   authorLogin?: string;
   assigneeLogin?: string;
@@ -158,16 +158,16 @@ function parseData<T>(value: unknown, fallback: T): T {
 }
 
 type IssueData = Omit<
-  GithubIssueRow,
+  HostedIssueRow,
   'id' | 'workspacePath' | 'remote' | 'number' | 'state' | 'createdAt' | 'updatedAt' | 'fetchedAt'
 >;
 type CommentData = Omit<
-  GithubIssueCommentRow,
+  HostedIssueCommentRow,
   'issueId' | 'id' | 'createdAt' | 'updatedAt' | 'fetchedAt'
 >;
-type EventData = Omit<GithubIssueEventRow, 'issueId' | 'id' | 'event' | 'createdAt' | 'fetchedAt'>;
+type EventData = Omit<HostedIssueEventRow, 'issueId' | 'id' | 'event' | 'createdAt' | 'fetchedAt'>;
 
-function issueData(row: GithubIssueRow): IssueData {
+function issueData(row: HostedIssueRow): IssueData {
   const {
     id: _id,
     workspacePath: _workspacePath,
@@ -182,7 +182,7 @@ function issueData(row: GithubIssueRow): IssueData {
   return data;
 }
 
-function issueUpsertStatement(rows: GithubIssueRow[]): SqlStatement {
+function issueUpsertStatement(rows: HostedIssueRow[]): SqlStatement {
   const params = rows.flatMap((row) => [
     row.id,
     row.workspacePath,
@@ -209,7 +209,7 @@ function issueUpsertStatement(rows: GithubIssueRow[]): SqlStatement {
   };
 }
 
-function commentUpsertStatement(comments: GithubIssueCommentRow[]): SqlStatement {
+function commentUpsertStatement(comments: HostedIssueCommentRow[]): SqlStatement {
   const params = comments.flatMap((comment) => {
     const {
       issueId: _issueId,
@@ -241,7 +241,7 @@ function commentUpsertStatement(comments: GithubIssueCommentRow[]): SqlStatement
   };
 }
 
-function eventUpsertStatement(events: GithubIssueEventRow[]): SqlStatement {
+function eventUpsertStatement(events: HostedIssueEventRow[]): SqlStatement {
   const params = events.flatMap((event) => {
     const {
       issueId: _issueId,
@@ -273,7 +273,7 @@ function eventUpsertStatement(events: GithubIssueEventRow[]): SqlStatement {
   };
 }
 
-function rowToIssue(row: IssueDbRow): GithubIssueRow {
+function rowToIssue(row: IssueDbRow): HostedIssueRow {
   const data = parseData<IssueData>(row.data, {
     title: '',
     body: null,
@@ -294,7 +294,7 @@ function rowToIssue(row: IssueDbRow): GithubIssueRow {
     workspacePath: row.workspace_id,
     remote: row.remote,
     number: row.number,
-    state: row.state as GithubIssueRow['state'],
+    state: row.state as HostedIssueRow['state'],
     ...data,
     createdAt: toMillis(row.created_at) ?? 0,
     updatedAt: toMillis(row.updated_at) ?? 0,
@@ -302,7 +302,7 @@ function rowToIssue(row: IssueDbRow): GithubIssueRow {
   };
 }
 
-function rowToComment(row: CommentDbRow): GithubIssueCommentRow {
+function rowToComment(row: CommentDbRow): HostedIssueCommentRow {
   const data = parseData<CommentData>(row.data, {
     authorLogin: null,
     authorAvatarUrl: null,
@@ -321,7 +321,7 @@ function rowToComment(row: CommentDbRow): GithubIssueCommentRow {
   };
 }
 
-function rowToEvent(row: EventDbRow): GithubIssueEventRow {
+function rowToEvent(row: EventDbRow): HostedIssueEventRow {
   const data = parseData<EventData>(row.data, {
     actorLogin: null,
     actorAvatarUrl: null,
@@ -343,13 +343,13 @@ export function createGithubIssuesStore(db: DatabaseLike, ensureDbReady?: Ensure
   };
 
   return {
-    async upsertOne(row: GithubIssueRow): Promise<void> {
+    async upsertOne(row: HostedIssueRow): Promise<void> {
       await ready();
       const statement = issueUpsertStatement([row]);
       await db.query(statement.sql, statement.params);
     },
 
-    async upsertList(rows: GithubIssueRow[]): Promise<void> {
+    async upsertList(rows: HostedIssueRow[]): Promise<void> {
       await ready();
       for (const batch of chunks(rows)) {
         const statement = issueUpsertStatement(batch);
@@ -360,8 +360,8 @@ export function createGithubIssuesStore(db: DatabaseLike, ensureDbReady?: Ensure
     async list(
       workspacePath: string,
       remote: string,
-      filters: GithubIssueListFilters = {},
-    ): Promise<GithubIssueRow[]> {
+      filters: HostedIssueListFilters = {},
+    ): Promise<HostedIssueRow[]> {
       await ready();
       const values: unknown[] = [workspacePath, remote];
       let stateClause = '';
@@ -401,7 +401,7 @@ export function createGithubIssuesStore(db: DatabaseLike, ensureDbReady?: Ensure
       workspacePath: string,
       remote: string,
       number: number,
-    ): Promise<GithubIssueRow | null> {
+    ): Promise<HostedIssueRow | null> {
       await ready();
       const { rows } = await db.query<IssueDbRow>(
         `SELECT * FROM github_issues
@@ -412,13 +412,13 @@ export function createGithubIssuesStore(db: DatabaseLike, ensureDbReady?: Ensure
       return rows.length > 0 ? rowToIssue(rows[0]) : null;
     },
 
-    async upsertComment(comment: GithubIssueCommentRow): Promise<void> {
+    async upsertComment(comment: HostedIssueCommentRow): Promise<void> {
       await ready();
       const statement = commentUpsertStatement([comment]);
       await db.query(statement.sql, statement.params);
     },
 
-    async replaceComments(issueId: string, comments: GithubIssueCommentRow[]): Promise<void> {
+    async replaceComments(issueId: string, comments: HostedIssueCommentRow[]): Promise<void> {
       await ready();
       const statements: SqlStatement[] = [
         { sql: 'DELETE FROM github_issue_comments WHERE issue_id = $1', params: [issueId] },
@@ -427,7 +427,7 @@ export function createGithubIssuesStore(db: DatabaseLike, ensureDbReady?: Ensure
       await db.runTransaction(statements);
     },
 
-    async getComments(issueId: string): Promise<GithubIssueCommentRow[]> {
+    async getComments(issueId: string): Promise<HostedIssueCommentRow[]> {
       await ready();
       const { rows } = await db.query<CommentDbRow>(
         `SELECT * FROM github_issue_comments WHERE issue_id = $1 ORDER BY created_at ASC`,
@@ -436,7 +436,7 @@ export function createGithubIssuesStore(db: DatabaseLike, ensureDbReady?: Ensure
       return rows.map(rowToComment);
     },
 
-    async replaceEvents(issueId: string, events: GithubIssueEventRow[]): Promise<void> {
+    async replaceEvents(issueId: string, events: HostedIssueEventRow[]): Promise<void> {
       await ready();
       const seen = new Set<string>();
       const uniqueEvents = events.filter((event) => {
@@ -451,7 +451,7 @@ export function createGithubIssuesStore(db: DatabaseLike, ensureDbReady?: Ensure
       await db.runTransaction(statements);
     },
 
-    async getEvents(issueId: string): Promise<GithubIssueEventRow[]> {
+    async getEvents(issueId: string): Promise<HostedIssueEventRow[]> {
       await ready();
       const { rows } = await db.query<EventDbRow>(
         `SELECT * FROM github_issue_events WHERE issue_id = $1 ORDER BY created_at ASC`,

@@ -46,7 +46,7 @@ export function statusOptionFor(record: TrackerRecord): TrackerStatusOption | nu
   return option ?? { value: status, label: status };
 }
 
-export interface GithubTrackerBadgeProps {
+export interface SourceHostTrackerBadgeProps {
   record: TrackerRecord;
   /** Compact list-row variant: smaller, no icon. */
   compact?: boolean;
@@ -56,13 +56,13 @@ export interface GithubTrackerBadgeProps {
   markerClass: string;
 }
 
-export function GithubTrackerBadge({
+export function SourceHostTrackerBadge({
   record,
   compact,
   onClick,
   title,
   markerClass,
-}: GithubTrackerBadgeProps): JSX.Element | null {
+}: SourceHostTrackerBadgeProps): JSX.Element | null {
   const option = statusOptionFor(record);
   if (!option) return null;
   const priority = getRecordPriority(record);

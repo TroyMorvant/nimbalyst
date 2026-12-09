@@ -1,4 +1,8 @@
 type OrganizationDirectoryResult = import('../shared/organizationDirectory').OrganizationDirectoryResult;
+type SourceHostRepoRef = import('../shared/sourceHost').RepoRef;
+type SourceHostProviderId = import('../shared/sourceHost').ProviderId;
+type SourceHostResolutionResult = import('../shared/sourceHost').SourceHostResolution;
+type SourceHostOverrideValue = { provider: SourceHostProviderId | 'none'; apiHost?: string };
 /** Mirrors the main-process `git:status-changed` payload. */
 interface GitStatusChangedPayload {
   workspacePath: string;
@@ -79,7 +83,7 @@ interface PullRequestReviewer {
   state: string;
 }
 
-interface PullRequestRow {
+interface ChangeRequestRow {
   id: string;
   workspaceId: string;
   remote: string;
@@ -109,7 +113,7 @@ interface PullRequestRow {
   fetchedAt: number;
 }
 
-interface PullRequestFileRow {
+interface ChangeRequestFileRow {
   prId: string;
   path: string;
   status: 'added' | 'modified' | 'removed' | 'renamed';
@@ -120,7 +124,7 @@ interface PullRequestFileRow {
   fetchedAt: number;
 }
 
-interface PullRequestCommitRow {
+interface ChangeRequestCommitRow {
   prId: string;
   sha: string;
   message: string;
@@ -130,7 +134,7 @@ interface PullRequestCommitRow {
   deletions: number;
 }
 
-interface PullRequestCheckRow {
+interface ChangeRequestCheckRow {
   prId: string;
   checkName: string;
   status: 'queued' | 'in_progress' | 'completed';
@@ -160,7 +164,7 @@ interface PullRequestTimelineEntry {
   url: string | null;
 }
 
-interface PullRequestListFilters {
+interface ChangeRequestListFilters {
   state?: 'open' | 'closed' | 'all';
   awaitingMyReview?: boolean;
   createdByMe?: boolean;
@@ -1793,57 +1797,76 @@ interface ElectronAPI {
     data?: GhCliStatus;
   }>;
   onGhCliStatusChanged: (callback: (status: GhCliStatus) => void) => () => void;
+  prCliStatus: (
+    provider: SourceHostProviderId,
+    host: string,
+  ) => Promise<{ success: boolean; error?: string; data?: GhCliStatus }>;
+  prCliRefreshStatus: (
+    provider: SourceHostProviderId,
+    host: string,
+  ) => Promise<{ success: boolean; error?: string; data?: GhCliStatus }>;
 
   // PR review panel — GitHub API (Phase C of issue #307)
   prDetectRemote: (workspacePath: string) => Promise<{
     success: boolean;
     error?: string;
-    data?: { remote: string; host: string } | null;
+    data?: SourceHostResolutionResult;
   }>;
+  sourceHostResolve: (
+    workspacePath: string,
+    opts: { probe: boolean; refresh?: boolean },
+  ) => Promise<{ success: boolean; error?: string; data?: SourceHostResolutionResult }>;
+  sourceHostGetOverride: (
+    workspacePath: string,
+  ) => Promise<{ success: boolean; error?: string; data?: SourceHostOverrideValue | null }>;
+  sourceHostSetOverride: (
+    workspacePath: string,
+    value: SourceHostOverrideValue | null,
+  ) => Promise<{ success: boolean; error?: string; data?: { ok: boolean } }>;
   prList: (
     workspaceId: string,
-    remote: string,
-    filters?: PullRequestListFilters,
-  ) => Promise<{ success: boolean; error?: string; data?: PullRequestRow[] }>;
+    repo: SourceHostRepoRef,
+    filters?: ChangeRequestListFilters,
+  ) => Promise<{ success: boolean; error?: string; data?: ChangeRequestRow[] }>;
   prGet: (
     workspaceId: string,
-    remote: string,
+    repo: SourceHostRepoRef,
     number: number,
-  ) => Promise<{ success: boolean; error?: string; data?: PullRequestRow }>;
+  ) => Promise<{ success: boolean; error?: string; data?: ChangeRequestRow }>;
   prFiles: (
     workspaceId: string,
-    remote: string,
+    repo: SourceHostRepoRef,
     number: number,
-  ) => Promise<{ success: boolean; error?: string; data?: PullRequestFileRow[] }>;
+  ) => Promise<{ success: boolean; error?: string; data?: ChangeRequestFileRow[] }>;
   prFileContents: (
     workspaceId: string,
-    remote: string,
+    repo: SourceHostRepoRef,
     ref: string,
     path: string,
   ) => Promise<{ success: boolean; error?: string; data?: { content: string } }>;
   prCommits: (
     workspaceId: string,
-    remote: string,
+    repo: SourceHostRepoRef,
     number: number,
-  ) => Promise<{ success: boolean; error?: string; data?: PullRequestCommitRow[] }>;
+  ) => Promise<{ success: boolean; error?: string; data?: ChangeRequestCommitRow[] }>;
   prChecks: (
     workspaceId: string,
-    remote: string,
+    repo: SourceHostRepoRef,
     number: number,
-  ) => Promise<{ success: boolean; error?: string; data?: PullRequestCheckRow[] }>;
+  ) => Promise<{ success: boolean; error?: string; data?: ChangeRequestCheckRow[] }>;
   prConversation: (
     workspaceId: string,
-    remote: string,
+    repo: SourceHostRepoRef,
     number: number,
   ) => Promise<{ success: boolean; error?: string; data?: PullRequestTimelineEntry[] }>;
   prConversationRefresh: (
     workspaceId: string,
-    remote: string,
+    repo: SourceHostRepoRef,
     number: number,
   ) => Promise<{ success: boolean; error?: string; data?: PullRequestTimelineEntry[] }>;
   prReviewThreads: (
     workspaceId: string,
-    remote: string,
+    repo: SourceHostRepoRef,
     number: number,
   ) => Promise<{
     success: boolean;
@@ -1868,14 +1891,14 @@ interface ElectronAPI {
   }>;
   prRefresh: (
     workspaceId: string,
-    remote: string,
+    repo: SourceHostRepoRef,
     number?: number,
   ) => Promise<{ success: boolean; error?: string; data?: { fetchedAt: number } }>;
 
   // PR review panel — review/merge actions + access control (issue #307)
   prPermissions: (
     workspaceId: string,
-    remote: string,
+    repo: SourceHostRepoRef,
     number: number,
   ) => Promise<{
     success: boolean;
@@ -1893,19 +1916,19 @@ interface ElectronAPI {
   }>;
   prApprove: (
     workspaceId: string,
-    remote: string,
+    repo: SourceHostRepoRef,
     number: number,
     body?: string,
   ) => Promise<{ success: boolean; error?: string; data?: { ok: boolean } }>;
   prComment: (
     workspaceId: string,
-    remote: string,
+    repo: SourceHostRepoRef,
     number: number,
     body: string,
   ) => Promise<{ success: boolean; error?: string; data?: { ok: boolean } }>;
   prMerge: (
     workspaceId: string,
-    remote: string,
+    repo: SourceHostRepoRef,
     number: number,
     method: 'merge' | 'squash' | 'rebase',
     commitTitle?: string,
@@ -1916,7 +1939,7 @@ interface ElectronAPI {
   prStartPolling: (
     workspacePath: string,
     workspaceId: string,
-    remote: string,
+    repo: SourceHostRepoRef,
   ) => Promise<{ success: boolean; error?: string; data?: { started: boolean } }>;
   prStopPolling: (
     workspacePath: string,
@@ -1930,7 +1953,7 @@ interface ElectronAPI {
   ) => () => void;
   prOpenWorktree: (
     workspacePath: string,
-    remote: string,
+    repo: SourceHostRepoRef,
     number: number,
   ) => Promise<{
     success: boolean;

@@ -104,3 +104,47 @@ describe('GhCliDetector.getStatus with a slow gh', () => {
     expect(await detector.getStatus()).toMatchObject({ installed: true, authed: false });
   });
 });
+
+describe('GhCliDetector.isAuthedForHost', () => {
+  let dir: string;
+  let callLog: string;
+  const previousGhPath = process.env.NIMBALYST_GH_PATH;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-stub-'));
+    callLog = path.join(dir, 'calls.log');
+    const stub = path.join(dir, 'gh');
+    fs.writeFileSync(stub, [
+      '#!/bin/sh',
+      `echo "$*" >> '${callLog}'`,
+      'if [ "$*" = "auth status --hostname ghe.corp" ]; then exit 0; fi',
+      'exit 1',
+    ].join('\n'), { mode: 0o755 });
+    process.env.NIMBALYST_GH_PATH = stub;
+  });
+
+  afterEach(() => {
+    if (previousGhPath === undefined) delete process.env.NIMBALYST_GH_PATH;
+    else process.env.NIMBALYST_GH_PATH = previousGhPath;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('runs gh auth status for the given host and returns true on exit 0', async () => {
+    expect(await new GhCliDetector().isAuthedForHost('ghe.corp')).toBe(true);
+    expect(fs.readFileSync(callLog, 'utf8').trim()).toBe('auth status --hostname ghe.corp');
+  });
+
+  it('returns false on a non-zero exit', async () => {
+    expect(await new GhCliDetector().isAuthedForHost('other.corp')).toBe(false);
+  });
+
+  it('returns false when gh cannot be run', async () => {
+    process.env.NIMBALYST_GH_PATH = path.join(dir, 'missing-gh');
+    expect(await new GhCliDetector().isAuthedForHost('ghe.corp')).toBe(false);
+  });
+
+  it('returns false when gh outlasts the spawn timeout', async () => {
+    fs.writeFileSync(process.env.NIMBALYST_GH_PATH!, '#!/bin/sh\nexec sleep 5\n', { mode: 0o755 });
+    expect(await new GhCliDetector({ spawnTimeoutMs: 300 }).isAuthedForHost('ghe.corp')).toBe(false);
+  });
+});

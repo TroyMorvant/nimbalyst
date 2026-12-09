@@ -26,16 +26,17 @@ import { getPullRequestService } from '../../services/RendererPullRequestService
 import { PullRequestRow } from './PullRequestRow';
 import { getRecordStatus } from '@nimbalyst/runtime/plugins/TrackerPlugin/trackerRecordAccessors';
 import { usePrTrackerReferences, useSessionCountsByTrackerItem } from './usePrTrackerContext';
-import { GithubListToolbar, type GithubListSortOption } from './GithubListToolbar';
-import { matchesGithubListSearch } from './githubListSearch';
+import { SourceHostListToolbar, type SourceHostListSortOption } from './SourceHostListToolbar';
+import { matchesSourceHostListSearch } from './sourceHostListSearch';
+import { PROVIDER_UI, type RepoRef } from '../../../shared/sourceHost';
 
 interface PullRequestListViewProps {
   workspaceId: string;
-  remote: string | null;
+  repo: RepoRef | null;
   isActive: boolean;
 }
 
-const SORT_OPTIONS: GithubListSortOption<PrSortKey>[] = [
+const SORT_OPTIONS: SourceHostListSortOption<PrSortKey>[] = [
   { id: 'updated', label: 'Last activity' },
   { id: 'created', label: 'Created' },
   { id: 'number', label: 'Number' },
@@ -43,7 +44,7 @@ const SORT_OPTIONS: GithubListSortOption<PrSortKey>[] = [
 
 export function PullRequestListView({
   workspaceId,
-  remote,
+  repo,
   isActive,
 }: PullRequestListViewProps): JSX.Element {
   const layout = useAtomValue(prModeLayoutAtom);
@@ -60,7 +61,10 @@ export function PullRequestListView({
 
   const [search, setSearch] = useState('');
 
-  const trackerReferences = usePrTrackerReferences(remote);
+  const ui = PROVIDER_UI[repo?.provider ?? 'github'];
+  const changesLower = ui.changeNamePlural.toLowerCase();
+
+  const trackerReferences = usePrTrackerReferences(repo?.path ?? null);
   const sessionCountsByItem = useSessionCountsByTrackerItem();
 
   const { activeFilters, trackerStatusFilters, sortKey, selectedItemId } = layout;
@@ -68,29 +72,29 @@ export function PullRequestListView({
   const awaitingMyReview = activeFilters.includes('awaiting-review');
 
   const runFetch = useCallback(async () => {
-    if (!remote) return;
+    if (!repo) return;
     setLoading(true);
     setError(null);
     try {
-      const rows = await getPullRequestService().list(workspaceId, remote, {
+      const rows = await getPullRequestService().list(workspaceId, repo, {
         state: stateParam,
         awaitingMyReview,
       });
       setPrList(rows);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to load pull requests');
+      setError(err instanceof Error ? err.message : `Failed to load ${changesLower}`);
     } finally {
       setLoading(false);
     }
-  }, [workspaceId, remote, stateParam, awaitingMyReview, setPrList, setLoading, setError]);
+  }, [workspaceId, repo, stateParam, awaitingMyReview, setPrList, setLoading, setError, changesLower]);
 
   // Fetch on enter / filter change / poll broadcast.
   useEffect(() => {
-    if (isActive && remote) {
+    if (isActive && repo) {
       void runFetch();
     }
     // listUpdated?.version is the poll-broadcast trigger.
-  }, [isActive, remote, runFetch, listUpdated?.version]);
+  }, [isActive, repo, runFetch, listUpdated?.version]);
 
   // Client-side narrowing + sort over the cached rows.
   const visibleRows = useMemo(() => {
@@ -112,7 +116,7 @@ export function PullRequestListView({
       });
     }
     if (search.trim()) {
-      rows = rows.filter((r) => matchesGithubListSearch(r, search));
+      rows = rows.filter((r) => matchesSourceHostListSearch(r, search));
     }
     rows.sort((a, b) => {
       if (sortKey === 'number') return b.number - a.number;
@@ -133,7 +137,7 @@ export function PullRequestListView({
 
   return (
     <div className="pr-list flex flex-col h-full w-full overflow-hidden" data-testid="pr-list">
-      <GithubListToolbar
+      <SourceHostListToolbar
         search={search}
         onSearchChange={setSearch}
         searchPlaceholder="Search title, number, label, or author:login"
@@ -161,13 +165,13 @@ export function PullRequestListView({
         ) : loading && prList.length === 0 ? (
           <div className="flex items-center justify-center gap-2 py-10 text-nim-muted text-sm">
             <div className="spinner w-5 h-5 border-[3px] border-nim-secondary border-t-nim-primary rounded-full animate-spin" />
-            Loading pull requests…
+            Loading {changesLower}…
           </div>
         ) : visibleRows.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-[60px] px-5 text-nim-faint gap-2">
             <MaterialSymbol icon="inbox" size={40} className="opacity-50" />
             <span className="text-sm text-center">
-              {hasActiveNarrowing ? 'No pull requests match these filters' : 'No pull requests'}
+              {hasActiveNarrowing ? `No ${changesLower} match these filters` : `No ${changesLower}`}
             </span>
             {hasActiveNarrowing && (
               <button
@@ -199,6 +203,7 @@ export function PullRequestListView({
                 onSelect={handleSelect}
                 trackerItem={items?.[0] ?? null}
                 hasSessions={hasSessions}
+                numberPrefix={ui.changeNumberPrefix}
               />
             );
           })

@@ -208,6 +208,11 @@ Twelve built-in provider lanes, plus any agent an extension contributes. Every l
 ### Pull Request Review Mode
 
 - Integrated GitHub PR view (Cmd+U, developer mode + GitHub remote): list, conversation, files-changed diffs, commits, checks
+- Provider-neutral panel: labels, names and web links follow the project's resolved source-host provider instead of assuming GitHub
+- GitHub Enterprise hosts are routed by host: PR and issue calls go to the host named by the project's remote, with `gh` authenticating per host
+- Per-project source-host setting (project settings, under the resolved provider's name): choose the provider and an optional API host for a project, or `None` to hide the PR mode button; the default is detected from the git remote
+- A remote on a host the app has not matched to a provider does not run `gh` until the PR panel is opened
+- Extension backend modules can read the resolved source host for their workspace with `ctx.services.getSourceHost()` (read-only, no permission required)
 - Approve and merge (squash/merge/rebase) from inside the app; `gh` CLI auth, no stored tokens
 - Open a PR in a git worktree with an agent session on its head branch
 - Tracker integration (reference-based, works with any tracker type): status badge + priority marker on list rows, editable status pill and tracker chips in the detail header, dynamic review-status filter chips
@@ -217,6 +222,13 @@ Twelve built-in provider lanes, plus any agent an extension contributes. Every l
 - Tracker kanban cards show an item's external identity (e.g. PR number) via the `externalKey` schema role
 - GitHub issue browsing and triage beside pull requests, with local investigation status and notes and an explicit action to adopt an issue into a tracker
 - Pull request and issue lists search by author (typing a login, or `author:login`); pull request search also matches labels
+- GitLab merge requests via the `glab` CLI (gitlab.com and self-hosted hosts; Nimbalyst never stores a GitLab token): list with open, closed and awaiting-my-review filters, detail, changed files with diffs, commits, pipeline jobs shown as checks, and the conversation (notes and approvals)
+- GitLab resolvable diff discussions appear as review threads; approve, comment, and merge or squash from inside the app (rebase merge is not offered, and "merge when pipeline succeeds" is reported as pending)
+- Open a GitLab merge request in a git worktree with an agent session on its head (`merge-requests/N/head`)
+- GitLab issues in the panel: list, detail, comments, state and label timeline, comment, close and reopen
+- GitLab wording in the panel (merge request, MR !N, Pipelines, Open on GitLab), and agent review prompts for GitLab use `glab mr view` and `glab mr diff -R https://<host>/<path>`
+- `glab` install and login status is checked per host, with actionable messages for not installed, not logged in, and no access
+- Not yet for GitLab: tracker overlays and adoption for merge requests and issues, the issues importer extension, and project-graph sources; GitLab review sessions are not linked to a tracker overlay yet
 
 ## File Management
 

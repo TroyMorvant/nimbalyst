@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { TrackerRecord } from '@nimbalyst/runtime/core/TrackerRecord';
-import type { GithubIssueRow } from '../../../services/RendererGithubIssueService';
+import type { HostedIssueRow } from '../../../services/RendererGithubIssueService';
 import {
   collectImportedIssueCopies,
   collectIssueAttention,
@@ -15,7 +15,7 @@ import {
   type IssueFilterChip,
 } from '../issues/issueFilters';
 
-function issue(overrides: Partial<GithubIssueRow> & { number: number }): GithubIssueRow {
+function issue(overrides: Partial<HostedIssueRow> & { number: number }): HostedIssueRow {
   return {
     id: `issue-${overrides.number}`,
     workspacePath: '/workspace',
@@ -44,7 +44,7 @@ function issue(overrides: Partial<GithubIssueRow> & { number: number }): GithubI
 const NO_LINKS = new Map<number, number[]>();
 
 function visible(
-  issues: GithubIssueRow[],
+  issues: HostedIssueRow[],
   activeFilters: IssueFilterChip[],
   extra: Partial<Parameters<typeof selectVisibleIssues>[0]> = {},
 ): number[] {
@@ -249,7 +249,7 @@ function importedCopy(
 }
 
 function attention(
-  rows: GithubIssueRow[],
+  rows: HostedIssueRow[],
   referencesByIssue: Map<number, TrackerRecord[]>,
   items: TrackerRecord[] = [],
 ): Map<number, string[]> {

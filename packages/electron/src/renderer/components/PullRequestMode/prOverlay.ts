@@ -14,8 +14,31 @@ import {
   resolveKnownStatusCategory,
   resolveStatusCategory,
 } from '@nimbalyst/tracker-schema';
+import type { ProviderId } from '../../../shared/sourceHost';
 
 export const PR_OVERLAY_TYPE = 'github-pr';
+
+/**
+ * Whether a review session asks main for the change's overlay. Only GitHub
+ * has one: `pr:overlay-get-or-create` builds a github.com URL and throws for
+ * other hosts, so a GitLab review skips it.
+ */
+export function shouldCreateReviewOverlay(provider: ProviderId): boolean {
+  return provider === 'github';
+}
+
+/**
+ * The key a review session uses to find tracker items referencing the change,
+ * or null for none. Tracker references match GitHub PR URLs and
+ * `linkedPullRequests` by bare repo path, so for any other provider they would
+ * pick up a GitHub repo's items that share the path. Until GitLab references
+ * exist, a GitLab review links no tracker items.
+ */
+export function reviewTrackerReferenceKey(
+  repo: { provider: ProviderId; path: string } | null,
+): string | null {
+  return repo?.provider === 'github' ? repo.path : null;
+}
 
 /** Status names that mean "under review", most specific first. */
 const REVIEW_STATUS_NAMES = ['reviewing', 'inspecting', 'in-review', 'in-progress'];

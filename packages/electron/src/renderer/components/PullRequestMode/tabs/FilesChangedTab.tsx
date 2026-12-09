@@ -22,19 +22,20 @@ import {
 } from '../../../store/atoms/pullRequests';
 import {
   getPullRequestService,
-  type PullRequestFileRow,
-  type PullRequestRow,
+  type ChangeRequestFileRow,
+  type ChangeRequestRow,
 } from '../../../services/RendererPullRequestService';
 import {
   buildPrDirectoryTree,
   getAllPrFolderPaths,
   type PrDirectoryNode,
 } from '../prFileTree';
+import type { RepoRef } from '../../../../shared/sourceHost';
 
 interface FilesChangedTabProps {
   workspaceId: string;
-  remote: string;
-  pr: PullRequestRow;
+  repo: RepoRef;
+  pr: ChangeRequestRow;
   refreshToken: number;
 }
 
@@ -56,7 +57,7 @@ const STATUS_STYLE: Record<string, { label: string; className: string }> = {
 
 export function FilesChangedTab({
   workspaceId,
-  remote,
+  repo,
   pr,
   refreshToken,
 }: FilesChangedTabProps): JSX.Element {
@@ -66,7 +67,7 @@ export function FilesChangedTab({
   const setLayout = useSetAtom(setPrModeLayoutAtom);
   const monacoThemeName = getMonacoTheme(themeId, isDark, themeId);
 
-  const [files, setFiles] = useState<PullRequestFileRow[]>([]);
+  const [files, setFiles] = useState<ChangeRequestFileRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
@@ -100,7 +101,7 @@ export function FilesChangedTab({
     setLoading(true);
     setError(null);
     getPullRequestService()
-      .files(workspaceId, remote, pr.number)
+      .files(workspaceId, repo, pr.number)
       .then((rows) => {
         if (cancelled) return;
         setFiles(rows);
@@ -117,7 +118,7 @@ export function FilesChangedTab({
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, remote, pr.number, refreshToken]);
+  }, [workspaceId, repo, pr.number, refreshToken]);
 
   const directoryTree = useMemo(() => buildPrDirectoryTree(files), [files]);
 
@@ -141,7 +142,7 @@ export function FilesChangedTab({
   );
 
   const loadFileDiffContents = useCallback(
-    async (file: PullRequestFileRow): Promise<FileDiffContents> => {
+    async (file: ChangeRequestFileRow): Promise<FileDiffContents> => {
       const service = getPullRequestService();
       const basePath = file.previousPath ?? file.path;
       const needBase = file.status !== 'added';
@@ -149,16 +150,16 @@ export function FilesChangedTab({
 
       const [oldContent, newContent] = await Promise.all([
         needBase
-          ? service.fileContents(workspaceId, remote, pr.baseRef, basePath)
+          ? service.fileContents(workspaceId, repo, pr.baseRef, basePath)
           : Promise.resolve(''),
         needHead
-          ? service.fileContents(workspaceId, remote, pr.headSha, file.path)
+          ? service.fileContents(workspaceId, repo, pr.headSha, file.path)
           : Promise.resolve(''),
       ]);
 
       return { oldContent, newContent };
     },
-    [workspaceId, remote, pr.baseRef, pr.headSha],
+    [workspaceId, repo, pr.baseRef, pr.headSha],
   );
 
   useEffect(() => {
@@ -276,7 +277,7 @@ export function FilesChangedTab({
     }
   };
 
-  const renderChangeCounts = (file: PullRequestFileRow): JSX.Element | null => {
+  const renderChangeCounts = (file: ChangeRequestFileRow): JSX.Element | null => {
     if (file.additions === 0 && file.deletions === 0) return null;
     return (
       <span className="shrink-0 text-[10px] font-mono text-nim-faint">
@@ -287,7 +288,7 @@ export function FilesChangedTab({
     );
   };
 
-  const renderFileRow = (file: PullRequestFileRow, depth: number): JSX.Element => {
+  const renderFileRow = (file: ChangeRequestFileRow, depth: number): JSX.Element => {
     const style = STATUS_STYLE[file.status] ?? STATUS_STYLE.modified;
     const isSelected = file.path === selectedPath;
     const name = file.path.split('/').pop() ?? file.path;
@@ -547,7 +548,7 @@ function PatchStreamSection({
   showCollapsed,
   isFirst,
 }: {
-  file: PullRequestFileRow;
+  file: ChangeRequestFileRow;
   viewType: 'unified' | 'split';
   selected: boolean;
   collapsed: boolean;
@@ -630,7 +631,7 @@ function countPatchLines(patch: string | null): number {
   return patch.split('\n').length;
 }
 
-function shouldCollapseLargeDiff(file: PullRequestFileRow): boolean {
+function shouldCollapseLargeDiff(file: ChangeRequestFileRow): boolean {
   return (
     countPatchLines(file.patch) > LARGE_DIFF_LINE_LIMIT ||
     file.additions + file.deletions > LARGE_DIFF_CHANGE_LIMIT

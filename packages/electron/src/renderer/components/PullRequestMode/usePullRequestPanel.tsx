@@ -5,7 +5,7 @@
  * per-PR tracker/session context, and the review-session and worktree actions.
  *
  * Returns the panel slots; layout geometry and the chat rail belong to
- * GithubPanelShell, and the mode component only chooses which list's slots to
+ * SourceHostPanelShell, and the mode component only chooses which list's slots to
  * hand it.
  */
 
@@ -22,61 +22,70 @@ import {
 } from '../../store/atoms/pullRequests';
 import {
   getPullRequestService,
-  type PullRequestRow,
+  type ChangeRequestRow,
 } from '../../services/RendererPullRequestService';
 import { buildPrUrl } from '@nimbalyst/runtime/plugins/TrackerPlugin/prReferences';
-import { findPrOverlay, planPrReviewOverlayWrite, resolveReviewStatus } from './prOverlay';
+import {
+  findPrOverlay,
+  planPrReviewOverlayWrite,
+  resolveReviewStatus,
+  reviewTrackerReferenceKey,
+  shouldCreateReviewOverlay,
+} from './prOverlay';
 import {
   dispatchCreateNewSession,
   dispatchOpenWorktreeSession,
 } from '../../store/actions/sessionHistoryActions';
 import { setWindowModeAtom } from '../../store/atoms/windowMode';
-import type { GithubPanelChatHandle } from './GithubPanelShell';
-import type { GithubPanelSlots } from './githubPanelSlots';
+import type { SourceHostPanelChatHandle } from './SourceHostPanelShell';
+import type { SourceHostPanelSlots } from './sourceHostPanelSlots';
 import { PullRequestSidebar } from './PullRequestSidebar';
 import { PullRequestListView } from './PullRequestListView';
 import { PullRequestDetail } from './PullRequestDetail';
 import { buildReviewContributionDraft } from './prFormat';
 import { usePrAiContext } from './usePrAiContext';
 import { usePrTrackerContext, usePrTrackerReferences } from './usePrTrackerContext';
+import { PROVIDER_UI, type RepoRef } from '../../../shared/sourceHost';
 
 interface PullRequestPanelOptions {
   workspacePath: string;
-  /** The workspace's GitHub remote, or null when it has none. */
-  remote: string | null;
+  /** The workspace's resolved repo, or null when it has none or is unresolved. */
+  repo: RepoRef | null;
   /** Whether the GitHub panel itself is the active content mode. */
   isActive: boolean;
   /** Whether the PR list is the one currently showing in the panel. */
   isVisible: boolean;
-  chatRef: RefObject<GithubPanelChatHandle | null>;
+  chatRef: RefObject<SourceHostPanelChatHandle | null>;
 }
 
 export function usePullRequestPanel({
   workspacePath,
-  remote,
+  repo,
   isActive,
   isVisible,
   chatRef,
-}: PullRequestPanelOptions): GithubPanelSlots {
+}: PullRequestPanelOptions): SourceHostPanelSlots {
+  // Cache rows, tracker references and navigate requests are keyed by path.
+  const remote = repo?.path ?? null;
   const layout = useAtomValue(prModeLayoutAtom);
   const setLayout = useSetAtom(setPrModeLayoutAtom);
   const prList = useAtomValue(prListAtom);
   const setWindowMode = useSetAtom(setWindowModeAtom);
   const navigateRequest = useAtomValue(prNavigateRequestAtom);
   const setNavigateRequest = useSetAtom(prNavigateRequestAtom);
-  const trackerReferences = usePrTrackerReferences(remote);
+  const trackerReferences = usePrTrackerReferences(reviewTrackerReferenceKey(repo));
 
   // Start/stop the background poller for this workspace's remote. It is the
   // panel's poller rather than this list's — the same scheduler also refreshes
   // the issue cache — so it follows the panel, not the visible list.
   useEffect(() => {
-    if (!remote) return;
+    if (!repo) return;
     const service = getPullRequestService();
-    void service.startPolling(workspacePath, workspacePath, remote);
+    void service.startPolling(workspacePath, workspacePath, repo);
     return () => {
       void service.stopPolling(workspacePath);
     };
-  }, [workspacePath, remote]);
+  }, [workspacePath, repo]);
 
   // Resolve pending navigate-to-PR requests (nimbalyst:navigate-pr) to a list
   // selection. When the PR isn't in the cached list yet, trigger a poll and
@@ -97,7 +106,7 @@ export function usePullRequestPanel({
 
   // Drive the scheduler's foreground set + trigger an immediate poll on enter.
   useEffect(() => {
-    if (!remote) return;
+    if (!repo) return;
     const service = getPullRequestService();
     service.setFocus(workspacePath, isActive);
     if (isActive) {
@@ -106,7 +115,7 @@ export function usePullRequestPanel({
     return () => {
       service.setFocus(workspacePath, false);
     };
-  }, [workspacePath, isActive, remote]);
+  }, [workspacePath, isActive, repo]);
 
   // `open` / `closed` are mutually exclusive; the rest toggle independently.
   const handleToggleFilter = useCallback(
@@ -138,7 +147,7 @@ export function usePullRequestPanel({
       ? prList.find((pr) => pr.id === layout.selectedItemId) ?? null
       : null;
   const { documentContext, getDocumentContext } = usePrAiContext(
-    remote,
+    repo,
     selectedPr,
     isActive && isVisible,
   );
@@ -160,22 +169,24 @@ export function usePullRequestPanel({
    * nobody had triaged kept no record of its review session, and the chat pane
    * showed "No related AI session" once you came back to it (NIM-7657).
    */
-  const linkSessionsToPrTrackers = useCallback(async (sessionIds: string[], pr: PullRequestRow) => {
-    if (!remote || sessionIds.length === 0) return;
+  const linkSessionsToPrTrackers = useCallback(async (sessionIds: string[], pr: ChangeRequestRow) => {
+    if (!remote || !repo || sessionIds.length === 0) return;
     const references = trackerReferences.get(pr.number) ?? [];
     const itemIds = new Set(references.map((item) => item.id));
-    try {
-      const write = planPrReviewOverlayWrite(findPrOverlay(references), resolveReviewStatus());
-      const overlay = await getPullRequestService().getOrCreateOverlay(workspacePath, {
-        prUrl: buildPrUrl(remote, pr.number),
-        title: pr.title,
-        ...write,
-      });
-      // The fresh overlay is not in `trackerReferences` until the tracker
-      // change lands in the store, so link it by the id we just got.
-      itemIds.add(overlay.id);
-    } catch (err) {
-      console.error('[usePullRequestPanel] Failed to get or create PR overlay', err);
+    if (shouldCreateReviewOverlay(repo.provider)) {
+      try {
+        const write = planPrReviewOverlayWrite(findPrOverlay(references), resolveReviewStatus());
+        const overlay = await getPullRequestService().getOrCreateOverlay(workspacePath, {
+          prUrl: buildPrUrl(remote, pr.number),
+          title: pr.title,
+          ...write,
+        });
+        // The fresh overlay is not in `trackerReferences` until the tracker
+        // change lands in the store, so link it by the id we just got.
+        itemIds.add(overlay.id);
+      } catch (err) {
+        console.error('[usePullRequestPanel] Failed to get or create PR overlay', err);
+      }
     }
     for (const sessionId of sessionIds) {
       for (const trackerId of itemIds) {
@@ -186,7 +197,7 @@ export function usePullRequestPanel({
           );
       }
     }
-  }, [remote, workspacePath, trackerReferences]);
+  }, [remote, repo, workspacePath, trackerReferences]);
 
   // Sessions started from this panel before it kept overlays have no link to
   // their PR. The first time a PR shows no sessions, look for one by its
@@ -194,43 +205,43 @@ export function usePullRequestPanel({
   const hasPrSessions = prTrackerContext.sessions.length > 0;
   const recoveryAttempted = useRef(new Set<string>()).current;
   useEffect(() => {
-    if (!isActive || !selectedPr || !remote || hasPrSessions) return;
+    if (!isActive || !selectedPr || !repo || !remote || hasPrSessions) return;
     const key = `${workspacePath}|${remote.toLowerCase()}|${selectedPr.number}`;
     if (recoveryAttempted.has(key)) return;
     recoveryAttempted.add(key);
     const pr = selectedPr;
     getPullRequestService()
-      .findReviewSessions(workspacePath, remote, pr.number)
+      .findReviewSessions(workspacePath, repo, pr.number)
       .then((sessionIds) => linkSessionsToPrTrackers(sessionIds, pr))
       .catch((err: unknown) =>
         console.error('[usePullRequestPanel] Failed to recover PR review sessions', err),
       );
-  }, [isActive, selectedPr, remote, workspacePath, hasPrSessions, linkSessionsToPrTrackers, recoveryAttempted]);
+  }, [isActive, selectedPr, repo, remote, workspacePath, hasPrSessions, linkSessionsToPrTrackers, recoveryAttempted]);
 
   const handleOpenSessionInChat = useCallback((sessionId: string) => {
     chatRef.current?.openSession(sessionId);
   }, [chatRef]);
 
   const handleStartReviewSession = useCallback(async () => {
-    if (!selectedPr || !remote) return;
+    if (!selectedPr || !repo) return;
     const sessionId = await dispatchCreateNewSession({
-      initialDraft: buildReviewContributionDraft(remote, selectedPr.number),
+      initialDraft: buildReviewContributionDraft(repo, selectedPr.number),
       launchSource: 'pull_request_panel',
     });
     if (!sessionId) return;
     await linkSessionsToPrTrackers([sessionId], selectedPr);
     chatRef.current?.openSession(sessionId);
-  }, [selectedPr, remote, linkSessionsToPrTrackers, chatRef]);
+  }, [selectedPr, repo, linkSessionsToPrTrackers, chatRef]);
 
   // Create (or reuse) a worktree on the PR's head branch (the branch being
   // merged), then jump to Agent mode with that worktree selected so the dev
   // can work the branch with an agent.
   const handleOpenInWorktree = useCallback(async () => {
-    if (!selectedPr || !remote) return;
+    if (!selectedPr || !repo) return;
     try {
       const worktree = await getPullRequestService().openWorktree(
         workspacePath,
-        remote,
+        repo,
         selectedPr.number,
       );
       // Reuse the worktree's existing session or spawn one, then select it —
@@ -246,7 +257,7 @@ export function usePullRequestPanel({
     } catch (err) {
       console.error('[usePullRequestPanel] Failed to open PR worktree', err);
     }
-  }, [selectedPr, remote, workspacePath, setWindowMode, linkSessionsToPrTrackers]);
+  }, [selectedPr, repo, workspacePath, setWindowMode, linkSessionsToPrTrackers]);
 
   return {
     sidebar: (
@@ -261,14 +272,14 @@ export function usePullRequestPanel({
     list: (
       <PullRequestListView
         workspaceId={workspacePath}
-        remote={remote}
+        repo={repo}
         isActive={isActive && isVisible}
       />
     ),
-    detail: selectedPr && remote ? (
+    detail: selectedPr && repo ? (
       <PullRequestDetail
         workspaceId={workspacePath}
-        remote={remote}
+        repo={repo}
         pr={selectedPr}
         trackerContext={prTrackerContext}
         onClose={() => setLayout({ selectedItemId: null })}
@@ -277,7 +288,7 @@ export function usePullRequestPanel({
         onOpenInWorktree={handleOpenInWorktree}
       />
     ) : (
-      <PullRequestEmptyState />
+      <PullRequestEmptyState repo={repo} />
     ),
     documentContext,
     getDocumentContext,
@@ -286,16 +297,17 @@ export function usePullRequestPanel({
   };
 }
 
-function PullRequestEmptyState(): JSX.Element {
+function PullRequestEmptyState({ repo }: { repo: RepoRef | null }): JSX.Element {
+  const ui = PROVIDER_UI[repo?.provider ?? 'github'];
   return (
     <div className="pr-empty-state flex h-full items-center justify-center px-8 text-center">
       <div className="max-w-md space-y-3">
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-nim bg-nim-secondary text-nim-faint">
           <MaterialSymbol icon="merge" size={24} />
         </div>
-        <div className="text-sm font-medium text-nim">Select a pull request</div>
+        <div className="text-sm font-medium text-nim">Select a {ui.changeName.toLowerCase()}</div>
         <div className="text-sm text-nim-muted">
-          Pick a PR from the left to review its conversation, files, commits, and checks.
+          Pick {ui.changeShort === 'MR' ? 'an' : 'a'} {ui.changeShort} from the left to review its conversation, files, commits, and {ui.checksName.toLowerCase()}.
         </div>
       </div>
     </div>

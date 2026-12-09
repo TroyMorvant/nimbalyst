@@ -1,14 +1,14 @@
 export { PullRequestMode, type PullRequestModeRef } from './PullRequestMode';
 export {
-  GithubPanelShell,
-  type GithubPanelChatHandle,
-  type GithubPanelShellProps,
-} from './GithubPanelShell';
-export { type GithubPanelSlots } from './githubPanelSlots';
-export { GithubListSwitcher } from './GithubListSwitcher';
-export { GithubFilterChips } from './GithubFilterChips';
-export { GithubListToolbar } from './GithubListToolbar';
-export { GhOnboardingBanner } from './GhOnboardingBanner';
+  SourceHostPanelShell,
+  type SourceHostPanelChatHandle,
+  type SourceHostPanelShellProps,
+} from './SourceHostPanelShell';
+export { type SourceHostPanelSlots } from './sourceHostPanelSlots';
+export { SourceHostListSwitcher } from './SourceHostListSwitcher';
+export { SourceHostFilterChips } from './SourceHostFilterChips';
+export { SourceHostListToolbar } from './SourceHostListToolbar';
+export { CliOnboardingBanner } from './CliOnboardingBanner';
 export { PullRequestSidebar } from './PullRequestSidebar';
 export { PullRequestListView } from './PullRequestListView';
 export { PullRequestRow } from './PullRequestRow';

@@ -36,9 +36,9 @@ import { navigateToTrackerItem } from '../../trackerNavigation';
 import { navigateToPullRequest } from '../../../../store/atoms/pullRequests';
 import { setWindowModeAtom } from '../../../../store/atoms/windowMode';
 import { dispatchOpenSessionInTab } from '../../../../store/actions/sessionHistoryActions';
-import type { GithubIssueRow } from '../../../../services/RendererGithubIssueService';
+import type { HostedIssueRow } from '../../../../services/RendererGithubIssueService';
 import { compareTrackerUpdatedAtDesc } from '../../prTrackerSort';
-import { GithubTrackerBadge, trackerColorStyle } from '../../githubTrackerBadge';
+import { SourceHostTrackerBadge, trackerColorStyle } from '../../sourceHostTrackerBadge';
 import { PullRequestActionError } from '../../PullRequestActionError';
 import { formatRelative } from '../../prFormat';
 import { ISSUE_OVERLAY_TYPE, adoptedItemIdOf } from '../issueOverlay';
@@ -46,11 +46,12 @@ import type { IssueOverlayWrite } from '../useIssueOverlay';
 import type { IssueTrackerContext } from '../useIssueTrackerContext';
 import { IssueAdoptionPanel } from './IssueAdoptionPanel';
 import { IssueLocalSection as Panel } from './IssueLocalSection';
+import { PROVIDER_UI, type RepoRef } from '../../../../../shared/sourceHost';
 
 interface IssueLocalTabProps {
   workspaceId: string;
-  remote: string;
-  issue: GithubIssueRow;
+  repo: RepoRef;
+  issue: HostedIssueRow;
   /** Tracker items, overlay, and sessions for this issue, resolved by the panel. */
   context: IssueTrackerContext;
   /** PR numbers referencing this issue, resolved by the panel. */
@@ -187,10 +188,12 @@ function PriorityPicker({
 function NotesEditor({
   overlay,
   busy,
+  providerName,
   onSave,
 }: {
   overlay: TrackerRecord | null;
   busy: boolean;
+  providerName: string;
   onSave: (notes: string) => void;
 }): JSX.Element {
   const stored = overlay ? getRecordFieldStr(overlay, 'notes') : '';
@@ -210,7 +213,7 @@ function NotesEditor({
         if (draft !== stored) onSave(draft);
       }}
       rows={3}
-      placeholder="What did we find? Kept local, never written to GitHub."
+      placeholder={`What did we find? Kept local, never written to ${providerName}.`}
       className="nim-input w-full text-[11.5px] leading-relaxed resize-y select-text"
     />
   );
@@ -351,13 +354,15 @@ function LinkTrackerItemButton({
 
 export function IssueLocalTab({
   workspaceId,
-  remote,
+  repo,
   issue,
   context,
   linkedPrNumbers,
   onWrite,
   onOpenSession,
 }: IssueLocalTabProps): JSX.Element {
+  const remote = repo.path;
+  const ui = PROVIDER_UI[repo.provider];
   const { items, overlay, sessions } = context;
   const setWindowMode = useSetAtom(setWindowModeAtom);
   const [busy, setBusy] = useState(false);
@@ -399,7 +404,7 @@ export function IssueLocalTab({
     >
       <Panel
         heading="Investigation status"
-        note="local only · never written to GitHub"
+        note={`local only · never written to ${ui.providerName}`}
         testId="issue-local-status"
       >
         <StatusLadder
@@ -410,8 +415,8 @@ export function IssueLocalTab({
         />
         {!overlay && (
           <div className="mt-2 text-[11px] text-nim-faint">
-            No local state for this issue. Picking a status creates one — nothing is copied from
-            GitHub, so there is nothing that can fall out of sync.
+            No local state for this issue. Picking a status creates one — nothing is copied from{' '}
+            {ui.providerName}, so there is nothing that can fall out of sync.
           </div>
         )}
         {adopted && (
@@ -452,6 +457,7 @@ export function IssueLocalTab({
         <NotesEditor
           overlay={overlay}
           busy={busy}
+          providerName={ui.providerName}
           onSave={(notes) => void write('save-notes', { notes })}
         />
       </Panel>
@@ -464,7 +470,7 @@ export function IssueLocalTab({
       */}
       <IssueAdoptionPanel
         workspaceId={workspaceId}
-        remote={remote}
+        repo={repo}
         issue={issue}
         overlay={overlay}
       />
@@ -493,11 +499,11 @@ export function IssueLocalTab({
         </div>
         <div className="flex-1 min-w-0">
           <Panel
-            heading="Linked pull requests"
+            heading={`Linked ${ui.changeNamePlural.toLowerCase()}`}
             note={linkedPrNumbers.length ? String(linkedPrNumbers.length) : undefined}
           >
             {linkedPrNumbers.length === 0 ? (
-              <div className="text-[11px] text-nim-faint">No pull request references this issue.</div>
+              <div className="text-[11px] text-nim-faint">No {ui.changeName.toLowerCase()} references this issue.</div>
             ) : (
               <div className="flex flex-wrap gap-1.5" data-testid="issue-linked-prs">
                 {linkedPrNumbers.map((prNumber) => (
@@ -506,9 +512,9 @@ export function IssueLocalTab({
                     type="button"
                     className="inline-flex items-center gap-1 rounded border border-nim px-1.5 py-0.5 font-mono text-[11px] text-nim-muted hover:text-nim transition-colors"
                     onClick={() => navigateToPullRequest(remote, prNumber)}
-                    title={`Open pull request #${prNumber}`}
+                    title={`Open ${ui.changeName.toLowerCase()} ${ui.changeNumberPrefix}${prNumber}`}
                   >
-                    <MaterialSymbol icon="merge" size={12} />#{prNumber}
+                    <MaterialSymbol icon="merge" size={12} />{ui.changeNumberPrefix}{prNumber}
                   </button>
                 ))}
               </div>
@@ -530,7 +536,7 @@ export function IssueLocalTab({
               >
                 {item.issueKey ?? getRecordTitle(item)}
               </button>
-              <GithubTrackerBadge record={item} compact markerClass="issue-tracker-badge" />
+              <SourceHostTrackerBadge record={item} compact markerClass="issue-tracker-badge" />
             </span>
           ))}
           {otherItems.length === 0 && (

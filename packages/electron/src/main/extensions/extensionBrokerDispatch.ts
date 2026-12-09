@@ -24,6 +24,7 @@ import { dispatchExtensionSessionsOp } from '../services/extensionSessions/exten
 import { CapabilityDeniedError } from './extensionCapabilityPolicy';
 import { setBackendPanelGutterBadge } from './backendPanelBadges';
 import { dispatchBackendTerminalsOp } from './backendTerminals';
+import { getProviderRegistry } from '../services/GithubServices';
 import type {
   BackendRuntimeContext,
   BrokerMethodName,
@@ -162,12 +163,51 @@ export async function dispatchBrokerMethod(
       };
       return result;
     }
+    case 'getSourceHost': {
+      // The payload is ignored: resolution is for the HOST-bound workspace
+      // only, so a backend cannot ask about another project. `resolve` is
+      // called without `probe`, so this never spawns `gh` or `glab`.
+      const result: BrokerResults['getSourceHost'] = await resolveSourceHostForModule(ctx);
+      return result;
+    }
     default: {
       // Exhaustiveness over BrokerMethodName.
       const _exhaust: never = method;
       void _exhaust;
       throw new Error(`unknown broker method: ${String(method)}`);
     }
+  }
+}
+
+/**
+ * Map the registry's resolution to the public SDK shape. A resolution failure
+ * answers `none` (logged here) rather than rejecting the broker call, so no
+ * internal error text reaches the extension.
+ */
+async function resolveSourceHostForModule(
+  ctx: BackendRuntimeContext
+): Promise<BrokerResults['getSourceHost']> {
+  try {
+    const resolution = await getProviderRegistry().resolve(ctx.workspacePath);
+    switch (resolution.status) {
+      case 'resolved':
+        return {
+          status: 'resolved',
+          provider: resolution.repo.provider,
+          host: resolution.repo.host,
+          path: resolution.repo.path,
+        };
+      case 'unresolved':
+        return { status: 'unresolved', host: resolution.host, path: resolution.path };
+      case 'none':
+        return { status: 'none' };
+    }
+  } catch (err) {
+    logger.main.warn(
+      `[PrivilegedExtensionHost] broker.getSourceHost: resolve failed for ${ctx.extensionId}/${ctx.moduleId}; answering none`,
+      err
+    );
+    return { status: 'none' };
   }
 }
 

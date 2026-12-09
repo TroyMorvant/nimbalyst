@@ -30,19 +30,20 @@ import { trackerItemsMapAtom } from '@nimbalyst/runtime/plugins/TrackerPlugin/tr
 import { FloatingPortal, useFloatingMenu } from '../../../../hooks/useFloatingMenu';
 import {
   getGithubIssueService,
-  type GithubIssueRow,
+  type HostedIssueRow,
 } from '../../../../services/RendererGithubIssueService';
-import { GithubTrackerBadge } from '../../githubTrackerBadge';
+import { SourceHostTrackerBadge } from '../../sourceHostTrackerBadge';
 import { PullRequestActionError } from '../../PullRequestActionError';
 import { navigateToTrackerItem } from '../../trackerNavigation';
 import { collectImportedIssueCopies, findIssueDivergentCopies } from '../issueFilters';
 import { IssueLocalSection } from './IssueLocalSection';
 import { IssueReconcileSection } from './IssueReconcileSection';
+import { PROVIDER_UI, type RepoRef } from '../../../../../shared/sourceHost';
 
 interface IssueAdoptionPanelProps {
   workspaceId: string;
-  remote: string;
-  issue: GithubIssueRow;
+  repo: RepoRef;
+  issue: HostedIssueRow;
   /** The `github-issue` overlay, or null while the issue has no local state. */
   overlay: TrackerRecord | null;
 }
@@ -93,13 +94,13 @@ function useAdoptableTypes(workspaceId: string): string[] {
 
 function AdoptAction({
   workspaceId,
-  remote,
+  repo,
   issue,
   onAdopted,
 }: {
   workspaceId: string;
-  remote: string;
-  issue: GithubIssueRow;
+  repo: RepoRef;
+  issue: HostedIssueRow;
   onAdopted: (adoptedItemId: string) => void;
 }): JSX.Element {
   const types = useAdoptableTypes(workspaceId);
@@ -117,7 +118,7 @@ function AdoptAction({
     setError(null);
     confirm.setIsOpen(false);
     try {
-      const result = await getGithubIssueService().adopt(workspaceId, remote, issue.number, {
+      const result = await getGithubIssueService().adopt(workspaceId, repo, issue.number, {
         primaryType: selectedType,
       });
       onAdopted(result.adoptedItemId);
@@ -132,7 +133,7 @@ function AdoptAction({
     <div className="space-y-2">
       <p className="text-[11.5px] leading-relaxed text-nim-muted">
         Adopting copies this issue&apos;s title, body and labels into a real tracker item that joins
-        the normal workflow. It is the only local copy of GitHub content, so keep it for work we are
+        the normal workflow. It is the only local copy of {PROVIDER_UI[repo.provider].providerName} content, so keep it for work we are
         actually going to do — triage state above needs no copy. This cannot be undone from here.
       </p>
       <div className="flex items-center gap-2">
@@ -232,10 +233,11 @@ function AdoptAction({
 
 export function IssueAdoptionPanel({
   workspaceId,
-  remote,
+  repo,
   issue,
   overlay,
 }: IssueAdoptionPanelProps): JSX.Element {
+  const remote = repo.path;
   const itemsById = useAtomValue(trackerItemsMapAtom);
   // The adoption result is held only until the tracker store catches up with
   // the write the main process already made.
@@ -287,18 +289,18 @@ export function IssueAdoptionPanel({
                 {itemDisplayKey(adoptedRecord, adoptedId)}
               </button>
               {adoptedRecord && (
-                <GithubTrackerBadge record={adoptedRecord} compact markerClass="issue-tracker-badge" />
+                <SourceHostTrackerBadge record={adoptedRecord} compact markerClass="issue-tracker-badge" />
               )}
             </div>
             <div className="text-[11px] text-nim-faint">
-              This issue is tracked locally as a real item. GitHub still owns the issue itself; the
+              This issue is tracked locally as a real item. {PROVIDER_UI[repo.provider].providerName} still owns the issue itself; the
               local copy is refreshed only when you re-snapshot it.
             </div>
           </div>
         ) : (
           <AdoptAction
             workspaceId={workspaceId}
-            remote={remote}
+            repo={repo}
             issue={issue}
             onAdopted={setJustAdoptedId}
           />
@@ -310,6 +312,7 @@ export function IssueAdoptionPanel({
         issue={issue}
         divergentCopies={divergentCopies}
         labelForItem={(itemId) => itemDisplayKey(itemsById.get(itemId), itemId)}
+        providerName={PROVIDER_UI[repo.provider].providerName}
       />
     </>
   );

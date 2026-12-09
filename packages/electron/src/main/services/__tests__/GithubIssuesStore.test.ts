@@ -8,9 +8,9 @@ import { SQLiteDatabase } from '../../database/sqlite/SQLiteDatabase';
 import { githubIssueCacheId } from '../GhApiService.issues';
 import {
   createGithubIssuesStore,
-  type GithubIssueCommentRow,
-  type GithubIssueEventRow,
-  type GithubIssueRow,
+  type HostedIssueCommentRow,
+  type HostedIssueEventRow,
+  type HostedIssueRow,
 } from '../GithubIssuesStore';
 
 type JsonBackend = 'pglite' | 'sqlite';
@@ -90,7 +90,7 @@ class RoundTripDb {
   }
 }
 
-const issue: GithubIssueRow = {
+const issue: HostedIssueRow = {
   id: 'issue_owner_repo_42',
   workspacePath: '/workspace',
   remote: 'owner/repo',
@@ -114,7 +114,7 @@ const issue: GithubIssueRow = {
   fetchedAt: Date.parse('2026-08-03T00:00:00Z'),
 };
 
-const comment: GithubIssueCommentRow = {
+const comment: HostedIssueCommentRow = {
   issueId: issue.id,
   id: 'comment-1',
   authorLogin: 'carol',
@@ -128,7 +128,7 @@ const comment: GithubIssueCommentRow = {
   fetchedAt: Date.parse('2026-08-03T00:00:00Z'),
 };
 
-const event: GithubIssueEventRow = {
+const event: HostedIssueEventRow = {
   issueId: issue.id,
   id: 'event-1',
   event: 'labeled',

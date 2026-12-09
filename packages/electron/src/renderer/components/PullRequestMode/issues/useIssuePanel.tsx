@@ -18,12 +18,12 @@ import { useAtomValue } from 'jotai';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import { trackerItemsMapAtom } from '@nimbalyst/runtime/plugins/TrackerPlugin/trackerDataAtoms';
 import { githubIssueListAtom } from '../../../store/atoms/githubIssues';
-import type { GithubIssueRow } from '../../../services/RendererGithubIssueService';
+import type { HostedIssueRow } from '../../../services/RendererGithubIssueService';
 import { prListAtom, prModeLayoutAtom } from '../../../store/atoms/pullRequests';
 import { getGithubIssueService } from '../../../services/RendererGithubIssueService';
 import { dispatchCreateNewSession } from '../../../store/actions/sessionHistoryActions';
-import type { GithubPanelChatHandle } from '../GithubPanelShell';
-import type { GithubPanelSlots } from '../githubPanelSlots';
+import type { SourceHostPanelChatHandle } from '../SourceHostPanelShell';
+import type { SourceHostPanelSlots } from '../sourceHostPanelSlots';
 import { GithubIssueSidebar } from './GithubIssueSidebar';
 import { GithubIssueListView } from './GithubIssueListView';
 import { GithubIssueDetail, type IssueDetailTab } from './GithubIssueDetail';
@@ -42,15 +42,17 @@ import { resolveStartedStatus } from '../prOverlay';
 
 const INVESTIGATE_STATUS_NAMES = ['investigating', 'in-progress'];
 import { useIssueTrackerContext, useIssueTrackerReferences } from './useIssueTrackerContext';
+import type { RepoRef } from '../../../../shared/sourceHost';
 
 interface IssuePanelOptions {
   workspacePath: string;
-  remote: string | null;
+  /** The workspace's resolved repo, or null when it has none or is unresolved. */
+  repo: RepoRef | null;
   /** Whether the GitHub panel itself is the active content mode. */
   isActive: boolean;
   /** Whether the issues list is the one currently showing in the panel. */
   isVisible: boolean;
-  chatRef: RefObject<GithubPanelChatHandle | null>;
+  chatRef: RefObject<SourceHostPanelChatHandle | null>;
 }
 
 const DEFAULT_FILTERS: IssueFilterChip[] = ['open'];
@@ -58,11 +60,13 @@ const NO_LINKED_PRS: number[] = [];
 
 export function useIssuePanel({
   workspacePath,
-  remote,
+  repo,
   isActive,
   isVisible,
   chatRef,
-}: IssuePanelOptions): GithubPanelSlots {
+}: IssuePanelOptions): SourceHostPanelSlots {
+  // Cache rows and tracker references are keyed by the repo's project path.
+  const remote = repo?.path ?? null;
   const layout = useAtomValue(prModeLayoutAtom);
   const issues = useAtomValue(githubIssueListAtom);
   const prList = useAtomValue(prListAtom);
@@ -74,7 +78,7 @@ export function useIssuePanel({
 
   const trackerReferences = useIssueTrackerReferences(remote);
   const trackerItems = useAtomValue(trackerItemsMapAtom);
-  const writeOverlay = useIssueOverlayWrite(workspacePath, remote);
+  const writeOverlay = useIssueOverlayWrite(workspacePath, repo);
 
   // Ask for a fresh poll on entering the list; the scheduler owns the cadence.
   useEffect(() => {
@@ -134,7 +138,7 @@ export function useIssuePanel({
   );
 
   const { documentContext, getDocumentContext } = useIssueAiContext(
-    remote,
+    repo,
     selectedIssue,
     isActive && isVisible,
     linkedPrNumbers,
@@ -145,7 +149,7 @@ export function useIssuePanel({
   const trackerContext = useIssueTrackerContext(
     remote,
     selectedIssue?.number ?? 0,
-    selectedIssue && remote ? issueHtmlUrl(selectedIssue, remote) : null,
+    selectedIssue && repo ? issueHtmlUrl(selectedIssue, repo) : null,
   );
 
   /**
@@ -158,7 +162,7 @@ export function useIssuePanel({
    * `linkSessionsToPrTrackers`.
    */
   const linkSessionToIssueTrackers = useCallback(
-    async (sessionId: string, issue: GithubIssueRow) => {
+    async (sessionId: string, issue: HostedIssueRow) => {
       // Read from the active schema: a workspace's own triage schema may not
       // offer `investigating`, and then the overlay keeps its status.
       const status = resolveStartedStatus(ISSUE_OVERLAY_TYPE, INVESTIGATE_STATUS_NAMES);
@@ -186,15 +190,15 @@ export function useIssuePanel({
   );
 
   const handleStartInvestigationSession = useCallback(async () => {
-    if (!selectedIssue || !remote) return;
+    if (!selectedIssue || !repo) return;
     const sessionId = await dispatchCreateNewSession({
-      initialDraft: buildInvestigateDraft(remote, selectedIssue.number),
+      initialDraft: buildInvestigateDraft(repo, selectedIssue.number),
       launchSource: 'issue_panel',
     });
     if (!sessionId) return;
     await linkSessionToIssueTrackers(sessionId, selectedIssue);
     chatRef.current?.openSession(sessionId);
-  }, [selectedIssue, remote, linkSessionToIssueTrackers, chatRef]);
+  }, [selectedIssue, repo, linkSessionToIssueTrackers, chatRef]);
 
   return {
     sidebar: (
@@ -212,7 +216,7 @@ export function useIssuePanel({
     list: (
       <GithubIssueListView
         workspaceId={workspacePath}
-        remote={remote}
+        repo={repo}
         isActive={isActive && isVisible}
         activeFilters={activeFilters}
         activeLocalStatusFilters={localStatusFilters}
@@ -222,10 +226,10 @@ export function useIssuePanel({
         linkedPrsByIssue={linkedPrsByIssue}
       />
     ),
-    detail: selectedIssue && remote ? (
+    detail: selectedIssue && repo ? (
       <GithubIssueDetail
         workspaceId={workspacePath}
-        remote={remote}
+        repo={repo}
         issue={selectedIssue}
         activeTab={activeTab}
         onTabChange={setActiveTab}

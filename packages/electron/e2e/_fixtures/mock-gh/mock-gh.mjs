@@ -5,7 +5,7 @@
  *
  * Pointed at via NIMBALYST_GH_PATH. Pattern-matches argv and writes canned
  * JSON to stdout so the PR review panel can be exercised without a real
- * GitHub account or network. Ignores `-H`, `--cache`, `--paginate`, etc.
+ * GitHub account or network. Ignores `--hostname`, `-H`, `--cache`, `--paginate`, etc.
  *
  * Covered surface: `--version`, `auth status`, and the `api` endpoints the
  * golden-path spec touches (pulls list, single pull, files, commits,
@@ -36,7 +36,7 @@ if (argv[0] === 'api') {
   let endpoint = '';
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '-H' || a === '--cache' || a === '--method' || a === '-X') {
+    if (a === '-H' || a === '--cache' || a === '--method' || a === '-X' || a === '--hostname') {
       i += 1; // skip this flag's value
       continue;
     }

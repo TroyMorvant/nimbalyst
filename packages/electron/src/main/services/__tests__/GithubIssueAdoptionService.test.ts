@@ -5,6 +5,9 @@ import {
   type GithubIssueAdoptionDependencies,
   type GithubIssueOverlay,
 } from "../GithubIssueAdoptionService";
+import type { RepoRef } from "../../../shared/sourceHost";
+
+const REPO: RepoRef = { provider: "github", host: "github.com", path: "owner/repo" };
 
 function inMemoryDependencies() {
   const importedItems = new Set<string>();
@@ -21,10 +24,10 @@ function inMemoryDependencies() {
       importedItems.add(id);
       return { id, urn: `github://${externalId}`, created: true };
     },
-    loadIssueMetadata: async (_workspacePath, remote, number) => ({
+    loadIssueMetadata: async (_workspacePath, repo, number) => ({
       title: `Issue ${number}`,
       authorLogin: "octocat",
-      issueUrl: `https://github.com/${remote}/issues/${number}`,
+      issueUrl: `https://github.com/${repo.path}/issues/${number}`,
     }),
     createAdoptedOverlay: async (args) => {
       const overlay = {
@@ -54,7 +57,7 @@ describe("GithubIssueAdoptionService", () => {
     const service = new GithubIssueAdoptionService(state.dependencies);
     const args = {
       workspacePath: "/workspace",
-      remote: "owner/repo",
+      repo: REPO,
       number: 42,
     };
 
@@ -91,7 +94,7 @@ describe("GithubIssueAdoptionService", () => {
     await expect(
       service.adopt({
         workspacePath: "/workspace",
-        remote: "owner/repo",
+        repo: REPO,
         number: 42,
       })
     ).rejects.toThrow("upstream fetch failed");

@@ -25,7 +25,7 @@ import {
 } from '../../../store/atoms/pullRequests';
 import { getGithubIssueService } from '../../../services/RendererGithubIssueService';
 import { getRecordStatus } from '@nimbalyst/runtime/plugins/TrackerPlugin/trackerRecordAccessors';
-import { GithubListToolbar, type GithubListSortOption } from '../GithubListToolbar';
+import { SourceHostListToolbar, type SourceHostListSortOption } from '../SourceHostListToolbar';
 import { useSessionCountsByTrackerItem } from '../usePrTrackerContext';
 import { GithubIssueRow } from './GithubIssueRow';
 import { issueHtmlUrl } from './issueFormat';
@@ -37,10 +37,11 @@ import {
   type IssueAttentionChip,
   type IssueFilterChip,
 } from './issueFilters';
+import type { RepoRef } from '../../../../shared/sourceHost';
 
 interface GithubIssueListViewProps {
   workspaceId: string;
-  remote: string | null;
+  repo: RepoRef | null;
   /** Whether the issues list is the one currently showing in an active panel. */
   isActive: boolean;
   activeFilters: ReadonlyArray<IssueFilterChip>;
@@ -55,7 +56,7 @@ interface GithubIssueListViewProps {
   linkedPrsByIssue: ReadonlyMap<number, ReadonlyArray<number>>;
 }
 
-const SORT_OPTIONS: GithubListSortOption<PrSortKey>[] = [
+const SORT_OPTIONS: SourceHostListSortOption<PrSortKey>[] = [
   { id: 'updated', label: 'Last activity' },
   { id: 'created', label: 'Created' },
   { id: 'number', label: 'Number' },
@@ -63,7 +64,7 @@ const SORT_OPTIONS: GithubListSortOption<PrSortKey>[] = [
 
 export function GithubIssueListView({
   workspaceId,
-  remote,
+  repo,
   isActive,
   activeFilters,
   activeLocalStatusFilters,
@@ -72,6 +73,8 @@ export function GithubIssueListView({
   onClearFilters,
   linkedPrsByIssue,
 }: GithubIssueListViewProps): JSX.Element {
+  // Cache rows and tracker references are keyed by the repo's project path.
+  const remote = repo?.path ?? null;
   const layout = useAtomValue(prModeLayoutAtom);
   const setLayout = useSetAtom(setPrModeLayoutAtom);
   const ghStatus = useAtomValue(ghCliStatusAtom);
@@ -105,40 +108,40 @@ export function GithubIssueListView({
   const stateParam = issueStateParam(activeFilters);
 
   const runFetch = useCallback(async () => {
-    if (!remote) return;
+    if (!repo) return;
     setLoading(true);
     setError(null);
     try {
-      setIssues(await getGithubIssueService().list(workspaceId, remote, { state: stateParam }));
+      setIssues(await getGithubIssueService().list(workspaceId, repo, { state: stateParam }));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to load issues');
     } finally {
       setLoading(false);
     }
-  }, [workspaceId, remote, stateParam, setIssues, setLoading, setError]);
+  }, [workspaceId, repo, stateParam, setIssues, setLoading, setError]);
 
   // Read the cache on enter / state change / poll broadcast.
   useEffect(() => {
-    if (isActive && remote) {
+    if (isActive && repo) {
       void runFetch();
     }
     // listUpdated?.version is the poll-broadcast trigger.
-  }, [isActive, remote, runFetch, listUpdated?.version]);
+  }, [isActive, repo, runFetch, listUpdated?.version]);
 
   // Explicit refresh goes upstream first, then re-reads the cache so the
   // client-side filters apply to the freshly written rows.
   const handleRefresh = useCallback(() => {
-    if (!remote) return;
+    if (!repo) return;
     setLoading(true);
     void getGithubIssueService()
-      .refresh(workspaceId, remote, { state: stateParam })
+      .refresh(workspaceId, repo, { state: stateParam })
       .catch((err: unknown) =>
         setError(err instanceof Error ? err.message : 'Failed to refresh issues'),
       )
       .finally(() => {
         void runFetch();
       });
-  }, [workspaceId, remote, stateParam, runFetch, setLoading, setError]);
+  }, [workspaceId, repo, stateParam, runFetch, setLoading, setError]);
 
   const visibleRows = useMemo(
     () =>
@@ -181,7 +184,7 @@ export function GithubIssueListView({
 
   return (
     <div className="issue-list flex flex-col h-full w-full overflow-hidden" data-testid="issue-list">
-      <GithubListToolbar
+      <SourceHostListToolbar
         search={search}
         onSearchChange={setSearch}
         searchPlaceholder="Search title, number, label, or author:login"
@@ -238,7 +241,7 @@ export function GithubIssueListView({
                 selected={issue.id === selectedIssueItemId}
                 onSelect={handleSelect}
                 overlay={
-                  remote && items ? findIssueOverlay(items, issueHtmlUrl(issue, remote)) : null
+                  repo && items ? findIssueOverlay(items, issueHtmlUrl(issue, repo)) : null
                 }
                 hasSessions={items?.some(
                   (item) =>

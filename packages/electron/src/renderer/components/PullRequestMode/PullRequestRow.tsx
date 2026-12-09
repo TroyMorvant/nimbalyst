@@ -9,22 +9,24 @@
 import type { JSX } from 'react';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import type { TrackerRecord } from '@nimbalyst/runtime/core/TrackerRecord';
-import type { PullRequestRow as PullRequestRowData } from '../../services/RendererPullRequestService';
+import type { ChangeRequestRow } from '../../services/RendererPullRequestService';
 import { formatRelative } from './prFormat';
 import { PrTrackerBadge } from './PrTrackerBadge';
 
 interface PullRequestRowProps {
-  pr: PullRequestRowData;
+  pr: ChangeRequestRow;
   selected: boolean;
   onSelect: (id: string) => void;
   /** Primary tracker item referencing this PR (badge source); null when untracked. */
   trackerItem?: TrackerRecord | null;
   /** Whether any session is linked to this PR's tracker items. */
   hasSessions?: boolean;
+  /** Provider prefix before the number: `#` on GitHub, `!` on GitLab. */
+  numberPrefix?: '#' | '!';
 }
 
 function stateBadge(
-  pr: PullRequestRowData,
+  pr: ChangeRequestRow,
 ): { label: string; className: string; icon: string } | null {
   if (pr.isDraft) {
     return { label: 'Draft', className: 'text-nim-muted bg-nim-tertiary', icon: 'edit_note' };
@@ -39,7 +41,7 @@ function stateBadge(
   }
 }
 
-function ciIcon(ci: PullRequestRowData['ciStatus']): { icon: string; className: string } | null {
+function ciIcon(ci: ChangeRequestRow['ciStatus']): { icon: string; className: string } | null {
   switch (ci) {
     case 'success':
       return { icon: 'check_circle', className: 'text-nim-success' };
@@ -52,7 +54,7 @@ function ciIcon(ci: PullRequestRowData['ciStatus']): { icon: string; className: 
   }
 }
 
-export function PullRequestRow({ pr, selected, onSelect, trackerItem, hasSessions }: PullRequestRowProps): JSX.Element {
+export function PullRequestRow({ pr, selected, onSelect, trackerItem, hasSessions, numberPrefix = '#' }: PullRequestRowProps): JSX.Element {
   const badge = stateBadge(pr);
   const ci = ciIcon(pr.ciStatus);
   const conflicting = pr.mergeable === 'conflicting';
@@ -79,7 +81,7 @@ export function PullRequestRow({ pr, selected, onSelect, trackerItem, hasSession
           )}
         </span>
         <span className="flex items-center gap-2 mt-0.5 text-[11px] text-nim-faint min-w-0">
-          <span className="font-bold font-mono">#{pr.number}</span>
+          <span className="font-bold font-mono">{numberPrefix}{pr.number}</span>
           {pr.authorLogin && <span className="truncate max-w-[120px]">{pr.authorLogin}</span>}
           <span className="truncate min-w-0 font-mono" title={pr.headRef}>
             {pr.headRef}

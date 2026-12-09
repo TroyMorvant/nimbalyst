@@ -14,12 +14,12 @@ import type { JSX } from 'react';
 import { useMemo } from 'react';
 import { Diff, Hunk, parseDiff, tokenize, type HunkData } from 'react-diff-view';
 import refractor from 'refractor';
-import type { PullRequestFileRow } from '../../services/RendererPullRequestService';
+import type { ChangeRequestFileRow } from '../../services/RendererPullRequestService';
 import 'react-diff-view/style/index.css';
 import './prFileDiff.css';
 
 interface PrFileDiffProps {
-  file: PullRequestFileRow;
+  file: ChangeRequestFileRow;
   /** 'unified' (stacked, GitHub default) or 'split' (side-by-side). */
   viewType?: 'unified' | 'split';
 }

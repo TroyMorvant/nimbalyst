@@ -14,16 +14,17 @@ import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import { FloatingPortal, useFloatingMenu } from '../../hooks/useFloatingMenu';
 import {
   getPullRequestService,
-  type PullRequestRow,
+  type ChangeRequestRow,
   type PullRequestPermissions,
   type MergeMethod,
 } from '../../services/RendererPullRequestService';
 import { PullRequestActionError } from './PullRequestActionError';
+import { PROVIDER_UI, type RepoRef } from '../../../shared/sourceHost';
 
 interface PullRequestActionsProps {
   workspaceId: string;
-  remote: string;
-  pr: PullRequestRow;
+  repo: RepoRef;
+  pr: ChangeRequestRow;
   /** Bumps on the detail-level poll; re-loads permissions when it changes. */
   refreshToken: number;
   /** Called after a successful approve/merge so the parent re-fetches tabs. */
@@ -39,7 +40,7 @@ const METHOD_LABEL: Record<MergeMethod, string> = {
 
 export function PullRequestActions({
   workspaceId,
-  remote,
+  repo,
   pr,
   refreshToken,
   onActed,
@@ -53,13 +54,15 @@ export function PullRequestActions({
   const [editTitle, setEditTitle] = useState('');
   const [editBody, setEditBody] = useState('');
 
+  const prRef = `${PROVIDER_UI[repo.provider].changeNumberPrefix}${pr.number}`;
+
   const methodMenu = useFloatingMenu({ placement: 'bottom-end' });
   const editMenu = useFloatingMenu({ placement: 'bottom-end' });
 
   useEffect(() => {
     let cancelled = false;
     getPullRequestService()
-      .permissions(workspaceId, remote, pr.number)
+      .permissions(workspaceId, repo, pr.number)
       .then((p) => {
         if (!cancelled) setPerms(p);
       })
@@ -71,7 +74,7 @@ export function PullRequestActions({
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, remote, pr.number, refreshToken]);
+  }, [workspaceId, repo, pr.number, refreshToken]);
 
   const allowedMethods = perms
     ? METHOD_ORDER.filter((m) => perms.mergeMethods[m])
@@ -83,17 +86,17 @@ export function PullRequestActions({
   const openEditor = useCallback(() => {
     methodMenu.setIsOpen(false);
     setEditMethod(editableMethods.some((m) => m === defaultMethod) ? defaultMethod : editableMethods[0] ?? 'squash');
-    setEditTitle(`${pr.title} (#${pr.number})`);
+    setEditTitle(`${pr.title} (${prRef})`);
     setEditBody(pr.body ?? '');
     editMenu.setIsOpen(true);
-  }, [methodMenu, editMenu, editableMethods, defaultMethod, pr.title, pr.number, pr.body]);
+  }, [methodMenu, editMenu, editableMethods, defaultMethod, pr.title, prRef, pr.body]);
 
   const handleApprove = useCallback(async () => {
     setBusy('approve');
     setError(null);
     setNotice(null);
     try {
-      await getPullRequestService().approve(workspaceId, remote, pr.number);
+      await getPullRequestService().approve(workspaceId, repo, pr.number);
       setNotice('Approved');
       onActed();
     } catch (err) {
@@ -101,7 +104,7 @@ export function PullRequestActions({
     } finally {
       setBusy(null);
     }
-  }, [workspaceId, remote, pr.number, onActed]);
+  }, [workspaceId, repo, pr.number, onActed]);
 
   const handleMerge = useCallback(
     async (method: MergeMethod, commitTitle?: string, commitMessage?: string) => {
@@ -112,7 +115,7 @@ export function PullRequestActions({
       try {
         const res = await getPullRequestService().merge(
           workspaceId,
-          remote,
+          repo,
           pr.number,
           method,
           commitTitle,
@@ -126,7 +129,7 @@ export function PullRequestActions({
         setBusy(null);
       }
     },
-    [workspaceId, remote, pr.number, onActed],
+    [workspaceId, repo, pr.number, onActed],
   );
 
   if (!perms) return null;
@@ -157,8 +160,10 @@ export function PullRequestActions({
   const mergeTitle = mergeBlocked
     ? 'Resolve conflicts before merging'
     : perms.mergeableState === 'blocked'
-      ? 'Branch protection may block this merge'
-      : `Merge #${pr.number} into ${pr.baseRef}`;
+      ? repo.provider === 'gitlab'
+        ? 'GitLab may block this merge (approvals, pipeline or discussions)'
+        : 'Branch protection may block this merge'
+      : `Merge ${prRef} into ${pr.baseRef}`;
 
   return (
     <div className="pr-actions flex items-center gap-2" data-testid="pr-actions">
@@ -176,7 +181,7 @@ export function PullRequestActions({
           onClick={handleApprove}
           disabled={busy !== null}
           data-testid="pr-approve-button"
-          title={`Approve #${pr.number}`}
+          title={`Approve ${prRef}`}
         >
           <MaterialSymbol icon={busy === 'approve' ? 'hourglass_empty' : 'check_circle'} size={14} />
           Approve

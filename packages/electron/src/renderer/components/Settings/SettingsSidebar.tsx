@@ -13,6 +13,9 @@ import { getProviderIcon } from '@nimbalyst/runtime/ui/icons/ProviderIcons';
 import { AlphaBadge, SETTINGS_ALPHA_TOOLTIP } from '../common/AlphaBadge';
 import { TEAM_BETA_TOOLTIP } from '../common/TeamBetaNotice';
 import { developerModeAtom } from '../../store/atoms/appSettings';
+import { PROVIDER_UI } from '../../../shared/sourceHost';
+import { useWorkspaceSourceHost } from './panels/SourceHostSettingsPanel';
+import { activeWorkspacePathAtom } from '../../store/atoms/openProjects';
 import { teamsConfiguredAtom } from '../../store/atoms/settingsDomains';
 import { dbActiveBackendAtom } from '../../store/atoms/dbMigration';
 import {
@@ -32,6 +35,8 @@ interface SettingsSidebarProps {
   scope?: SettingsScope;
   showDirectChatProviders: boolean;
   extensionRoutes?: readonly ExtensionSettingsRoute[];
+  /** The workspace project settings are showing, when known; defaults to the active one. */
+  workspacePath?: string;
 }
 
 const GROUP_DESCRIPTIONS: Record<string, string> = {
@@ -54,9 +59,18 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
   scope = 'application',
   showDirectChatProviders,
   extensionRoutes = [],
+  workspacePath,
 }) => {
   const developerMode = useAtomValue(developerModeAtom);
   const teamsConfigured = useAtomValue(teamsConfiguredAtom);
+  const activeWorkspacePath = useAtomValue(activeWorkspacePathAtom);
+  // Only project scope lists the source-host route, so only it resolves a host.
+  const sourceHostResolution = useWorkspaceSourceHost(
+    scope === 'project' ? workspacePath ?? activeWorkspacePath ?? undefined : undefined,
+  );
+  const sourceHostLabel = PROVIDER_UI[
+    sourceHostResolution?.status === 'resolved' ? sourceHostResolution.repo.provider : 'github'
+  ].providerName;
   const pgliteActive = useAtomValue(dbActiveBackendAtom) === 'pglite';
   const [extAgentProviders, setExtAgentProviders] = useState<
     Array<{ id: string; name: string; icon?: string; status: string }>
@@ -154,7 +168,7 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
                       ? routeIcon(route)
                       : route.icon ? <MaterialSymbol icon={route.icon} size={16} /> : getProviderIcon(id, { size: 16 })}
                   </span>
-                  <span className="settings-sidebar-item-name flex-1 truncate">{route.label}</span>
+                  <span className="settings-sidebar-item-name flex-1 truncate">{id === 'project-github' ? sourceHostLabel : route.label}</span>
                   {isSettingsRoute && route.source === 'builtin' && route.isAlpha && (
                     <AlphaBadge
                       size="xs"

@@ -7,7 +7,8 @@
  * via its `--cache <seconds>` flag.
  *
  * Methods accept a `workspaceId` so cached rows persist scoped to a project,
- * and a `Remote` (owner/repo string) which is opaque to this service.
+ * and a `RepoRef` whose `host` routes every call (`gh api --hostname`) and
+ * whose `path` is the owner/repo used in REST endpoints.
  */
 
 import { spawn } from 'child_process';
@@ -15,18 +16,21 @@ import * as os from 'os';
 import * as path from 'path';
 import { StringDecoder } from 'string_decoder';
 import log from 'electron-log/main';
+import type { ProviderId, RepoRef } from '../../shared/sourceHost';
+import type { SourceHostProvider } from './sourceHost/SourceHostProvider';
+import { cacheRemoteKey, makeChangeRequestId, toStoredChangeRequestRow } from './sourceHost/cacheKeys';
 import type {
-  PullRequestRow,
-  PullRequestFileRow,
-  PullRequestCommitRow,
-  PullRequestCheckRow,
+  ChangeRequestRow,
+  ChangeRequestFileRow,
+  ChangeRequestCommitRow,
+  ChangeRequestCheckRow,
   PullRequestsStore,
   Reviewer,
 } from './PullRequestsStore';
 import type {
-  GithubIssueCommentRow,
-  GithubIssueEventRow,
-  GithubIssueRow,
+  HostedIssueCommentRow,
+  HostedIssueEventRow,
+  HostedIssueRow,
   GithubIssuesStore,
 } from './GithubIssuesStore';
 import {
@@ -39,6 +43,7 @@ import {
   buildApiArgs,
   getGhApiEndpoint,
   getGhApiMethod,
+  ghApiPrefix,
   parsePagedJson,
 } from './ghApiHelpers';
 
@@ -147,8 +152,6 @@ function ghCommand(): string {
   return process.env.NIMBALYST_GH_PATH || 'gh';
 }
 
-export type Remote = string; // "owner/repo"
-
 export interface ListFilters {
   state?: 'open' | 'closed' | 'all';
   awaitingMyReview?: boolean;
@@ -233,7 +236,7 @@ interface SpawnResult {
  * Electron's child-process PATH on macOS/Linux GUI launches frequently
  * omits `/usr/local/bin` and `/opt/homebrew/bin`.
  */
-function getEnhancedPath(): string {
+export function getEnhancedPath(): string {
   const currentPath = process.env.PATH || '';
   const additionalPaths: string[] = [];
   if (process.platform === 'win32') {
@@ -252,7 +255,16 @@ function getEnhancedPath(): string {
   return [...additionalPaths, currentPath].join(separator);
 }
 
-async function spawnGhApi(args: string[], token?: string): Promise<SpawnResult> {
+async function spawnGhApi(
+  args: string[],
+  opts: { token?: string; hostname: string },
+): Promise<SpawnResult> {
+  // Every `gh api` call must name its host; without `--hostname` gh would
+  // silently target its default host instead of the repo's.
+  if (args[1] !== '--hostname' || args[2] !== opts.hostname) {
+    throw new Error(`gh api args must start with --hostname ${opts.hostname}`);
+  }
+  const { token } = opts;
   return new Promise((resolve) => {
     const env: NodeJS.ProcessEnv = {
       ...process.env,
@@ -401,17 +413,17 @@ function isNotFoundError(error: unknown): boolean {
 
 function mapPullToRow(
   workspaceId: string,
-  remote: Remote,
+  repo: RepoRef,
   payload: GhPullPayload,
   activityAt?: number,
-): PullRequestRow {
+): ChangeRequestRow {
   const isMerged = payload.merged === true || Boolean(payload.merged_at);
-  const state: PullRequestRow['state'] = isMerged
+  const state: ChangeRequestRow['state'] = isMerged
     ? 'merged'
     : payload.state === 'closed'
       ? 'closed'
       : 'open';
-  const mergeable: PullRequestRow['mergeable'] =
+  const mergeable: ChangeRequestRow['mergeable'] =
     payload.mergeable_state === 'dirty'
       ? 'conflicting'
       : payload.mergeable === true
@@ -426,9 +438,9 @@ function mapPullToRow(
   const labels = (payload.labels ?? []).map((l) => l.name);
   const now = Date.now();
   return {
-    id: `pr_${remote.replace('/', '_')}_${payload.number}`,
+    id: makeChangeRequestId(repo, payload.number),
     workspaceId,
-    remote,
+    remote: repo.path,
     number: payload.number,
     title: payload.title,
     body: payload.body ?? null,
@@ -456,14 +468,14 @@ function mapPullToRow(
   };
 }
 
-function mapFileToRow(prId: string, payload: GhFilePayload): PullRequestFileRow {
+function mapFileToRow(prId: string, payload: GhFilePayload): ChangeRequestFileRow {
   const status = (() => {
     switch (payload.status) {
       case 'added':
       case 'removed':
       case 'modified':
       case 'renamed':
-        return payload.status as PullRequestFileRow['status'];
+        return payload.status as ChangeRequestFileRow['status'];
       default:
         return 'modified';
     }
@@ -480,7 +492,7 @@ function mapFileToRow(prId: string, payload: GhFilePayload): PullRequestFileRow 
   };
 }
 
-function mapCommitToRow(prId: string, payload: GhCommitPayload): PullRequestCommitRow {
+function mapCommitToRow(prId: string, payload: GhCommitPayload): ChangeRequestCommitRow {
   return {
     prId,
     sha: payload.sha,
@@ -492,10 +504,6 @@ function mapCommitToRow(prId: string, payload: GhCommitPayload): PullRequestComm
     additions: payload.stats?.additions ?? 0,
     deletions: payload.stats?.deletions ?? 0,
   };
-}
-
-function makePrId(remote: Remote, number: number): string {
-  return `pr_${remote.replace('/', '_')}_${number}`;
 }
 
 // Cap per-commit stat fetches so a giant PR doesn't spawn hundreds of `gh`
@@ -523,9 +531,10 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
-// Per-login token cache. Tokens come from gh's keyring via `gh auth token
-// --user <login>`; we hold them in memory only, briefly, to avoid spawning a
-// resolver process on every api call. Never persisted to disk.
+// Per-host, per-login token cache, keyed `${host}\u0000${login}` so two hosts
+// never share a token. Tokens come from gh's keyring via `gh auth token --user
+// <login> --hostname <host>`; we hold them in memory only, briefly, to avoid
+// spawning a resolver process on every api call. Never persisted to disk.
 const TOKEN_CACHE_TTL_MS = 5 * 60_000;
 const tokenCache = new Map<string, { token: string; at: number }>();
 
@@ -534,15 +543,16 @@ const tokenCache = new Map<string, { token: string; at: number }>();
  * gh can't produce one (account not logged in, gh missing). The token never
  * leaves the process — it's passed to a child gh spawn's env only.
  */
-async function resolveGhToken(login: string): Promise<string | null> {
-  const cached = tokenCache.get(login);
+async function resolveGhToken(login: string, hostname: string): Promise<string | null> {
+  const cacheKey = `${hostname}\u0000${login}`;
+  const cached = tokenCache.get(cacheKey);
   if (cached && Date.now() - cached.at < TOKEN_CACHE_TTL_MS) {
     return cached.token;
   }
   return new Promise((resolve) => {
     try {
       const env = { ...process.env, PATH: getEnhancedPath(), NO_COLOR: '1' };
-      const child = spawn(ghCommand(), ['auth', 'token', '--user', login], {
+      const child = spawn(ghCommand(), ['auth', 'token', '--user', login, '--hostname', hostname], {
         timeout: SPAWN_TIMEOUT_MS,
         shell: false,
         env,
@@ -553,7 +563,7 @@ async function resolveGhToken(login: string): Promise<string | null> {
       child.on('close', (code) => {
         const token = out.trim();
         if (code === 0 && token) {
-          tokenCache.set(login, { token, at: Date.now() });
+          tokenCache.set(cacheKey, { token, at: Date.now() });
           resolve(token);
         } else {
           resolve(null);
@@ -569,7 +579,8 @@ async function resolveGhToken(login: string): Promise<string | null> {
 /** Resolves the gh account login Nimbalyst should use for a workspace's calls. */
 export type GhAccountResolver = (workspaceId: string) => string | undefined;
 
-export class GhApiService {
+export class GhApiService implements SourceHostProvider {
+  readonly id: ProviderId = 'github';
   private readonly issueApi: GhIssueApi | null;
 
   constructor(
@@ -580,7 +591,7 @@ export class GhApiService {
     this.issueApi = issuesStore
       ? createGhIssueApi({
           store: issuesStore,
-          request: (args, workspacePath) => this.ghApi(args, workspacePath),
+          request: (args, workspacePath, hostname) => this.ghApi(args, workspacePath, hostname),
         })
       : null;
   }
@@ -593,11 +604,15 @@ export class GhApiService {
   }
 
   /** Resolve the per-workspace account's token (cached), or undefined to let gh pick the active account. */
-  private async tokenFor(workspaceId?: string): Promise<string | undefined> {
+  fetchChangeRefspec(number: number, localBranch: string): string {
+    return `pull/${number}/head:${localBranch}`;
+  }
+
+  private async tokenFor(workspaceId: string | undefined, hostname: string): Promise<string | undefined> {
     if (!workspaceId || !this.accountResolver) return undefined;
     const login = this.accountResolver(workspaceId);
     if (!login) return undefined;
-    return (await resolveGhToken(login)) ?? undefined;
+    return (await resolveGhToken(login, hostname)) ?? undefined;
   }
 
   /**
@@ -605,10 +620,10 @@ export class GhApiService {
    * to a pinned account, that account's token is injected for this spawn only.
    * Non-zero exit -> typed GhApiError carrying stderr.
    */
-  private async ghApi(args: string[], workspaceId?: string): Promise<string> {
+  private async ghApi(args: string[], workspaceId: string | undefined, hostname: string): Promise<string> {
     const t0 = Date.now();
-    const token = await this.tokenFor(workspaceId);
-    const result = await spawnGhApi(args, token);
+    const token = await this.tokenFor(workspaceId, hostname);
+    const result = await spawnGhApi(args, { token, hostname });
     const dur = Date.now() - t0;
     const endpoint = getGhApiEndpoint(args);
     const method = getGhApiMethod(args);
@@ -618,6 +633,7 @@ export class GhApiService {
         `gh api ${endpoint} failed`,
         result.stderr,
         result.exitCode,
+        hostname,
       );
     }
     if (dur > 2000) {
@@ -628,72 +644,73 @@ export class GhApiService {
 
   async listIssues(
     workspacePath: string,
-    remote: Remote,
+    repo: RepoRef,
     options: GithubIssueListOptions = {},
-  ): Promise<GithubIssueRow[]> {
-    return this.requireIssueApi().listIssues(workspacePath, remote, options);
+  ): Promise<HostedIssueRow[]> {
+    return this.requireIssueApi().listIssues(workspacePath, repo, options);
   }
 
   async getIssue(
     workspacePath: string,
-    remote: Remote,
+    repo: RepoRef,
     number: number,
-  ): Promise<GithubIssueRow> {
-    return this.requireIssueApi().getIssue(workspacePath, remote, number);
+  ): Promise<HostedIssueRow> {
+    return this.requireIssueApi().getIssue(workspacePath, repo, number);
   }
 
   async getIssueComments(
     workspacePath: string,
-    remote: Remote,
+    repo: RepoRef,
     number: number,
-  ): Promise<GithubIssueCommentRow[]> {
-    return this.requireIssueApi().getIssueComments(workspacePath, remote, number);
+  ): Promise<HostedIssueCommentRow[]> {
+    return this.requireIssueApi().getIssueComments(workspacePath, repo, number);
   }
 
   async getIssueTimeline(
     workspacePath: string,
-    remote: Remote,
+    repo: RepoRef,
     number: number,
-  ): Promise<GithubIssueEventRow[]> {
-    return this.requireIssueApi().getIssueTimeline(workspacePath, remote, number);
+  ): Promise<HostedIssueEventRow[]> {
+    return this.requireIssueApi().getIssueTimeline(workspacePath, repo, number);
   }
 
   async commentOnIssue(
     workspacePath: string,
-    remote: Remote,
+    repo: RepoRef,
     number: number,
     body: string,
-  ): Promise<GithubIssueCommentRow> {
-    return this.requireIssueApi().commentOnIssue(workspacePath, remote, number, body);
+  ): Promise<HostedIssueCommentRow> {
+    return this.requireIssueApi().commentOnIssue(workspacePath, repo, number, body);
   }
 
   async setIssueState(
     workspacePath: string,
-    remote: Remote,
+    repo: RepoRef,
     number: number,
     state: 'open' | 'closed',
-  ): Promise<GithubIssueRow> {
-    return this.requireIssueApi().setIssueState(workspacePath, remote, number, state);
+  ): Promise<HostedIssueRow> {
+    return this.requireIssueApi().setIssueState(workspacePath, repo, number, state);
   }
 
-  async getIssuePollCursor(workspacePath: string, remote: Remote): Promise<number | null> {
-    return this.requireIssueApi().getPollCursor(workspacePath, remote);
+  async getIssuePollCursor(workspacePath: string, repo: RepoRef): Promise<number | null> {
+    return this.requireIssueApi().getPollCursor(workspacePath, repo);
   }
 
   async setIssuePollCursor(
     workspacePath: string,
-    remote: Remote,
+    repo: RepoRef,
     cursor: number,
   ): Promise<void> {
-    await this.requireIssueApi().setPollCursor(workspacePath, remote, cursor);
+    await this.requireIssueApi().setPollCursor(workspacePath, repo, cursor);
   }
 
   private async getPullRequestActivityTimes(
     workspaceId: string,
-    remote: Remote,
+    repo: RepoRef,
     numbers: number[],
     cacheSeconds: number,
   ): Promise<Map<number, number>> {
+    const remote = repo.path;
     const separator = remote.indexOf('/');
     if (separator <= 0 || separator === remote.length - 1) {
       throw new Error(`Invalid GitHub remote: ${remote}`);
@@ -705,7 +722,7 @@ export class GhApiService {
     for (let offset = 0; offset < numbers.length; offset += PULL_REQUEST_ACTIVITY_BATCH_SIZE) {
       const batch = numbers.slice(offset, offset + PULL_REQUEST_ACTIVITY_BATCH_SIZE);
       const args = [
-        'api',
+        ...ghApiPrefix(repo.host),
         'graphql',
         '-f',
         `query=${buildPullRequestActivityQuery(batch)}`,
@@ -718,7 +735,7 @@ export class GhApiService {
         args.push('--cache', `${cacheSeconds}s`);
       }
 
-      const stdout = await this.ghApi(args, workspaceId);
+      const stdout = await this.ghApi(args, workspaceId, repo.host);
       const result = JSON.parse(stdout.trim()) as {
         data?: {
           repository?: Record<string, PullRequestActivityPayload | null> | null;
@@ -743,9 +760,10 @@ export class GhApiService {
 
   async listPullRequests(
     workspaceId: string,
-    remote: Remote,
+    repo: RepoRef,
     filters: ListFilters = {},
-  ): Promise<PullRequestRow[]> {
+  ): Promise<ChangeRequestRow[]> {
+    const remote = repo.path;
     const state = filters.state ?? 'open';
 
     // awaitingMyReview uses the search endpoint; otherwise list endpoint.
@@ -754,19 +772,21 @@ export class GhApiService {
       const query = `is:pr+is:open+review-requested:@me+repo:${remote}`;
       const stdout = await this.ghApi(
         buildApiArgs(`search/issues?q=${query}&per_page=${API_PAGE_SIZE}`, {
+          hostname: repo.host,
           cacheSeconds: DEFAULT_CACHE_LIST_SECONDS,
           paginate: true,
         }),
-      workspaceId,);
+      workspaceId, repo.host);
       const search = JSON.parse(stdout.trim()) as { items?: Array<{ number: number }> };
       const numbers = (search.items ?? []).map((i) => i.number);
       payloads = [];
       for (const num of numbers) {
         const detail = await this.ghApi(
           buildApiArgs(`repos/${remote}/pulls/${num}`, {
+            hostname: repo.host,
             cacheSeconds: DEFAULT_CACHE_LIST_SECONDS,
           }),
-        workspaceId,);
+        workspaceId, repo.host);
         payloads.push(JSON.parse(detail.trim()) as GhPullPayload);
       }
     } else {
@@ -778,10 +798,11 @@ export class GhApiService {
       });
       const stdout = await this.ghApi(
         buildApiArgs(`repos/${remote}/pulls?${params.toString()}`, {
+          hostname: repo.host,
           cacheSeconds: DEFAULT_CACHE_LIST_SECONDS,
           paginate: true,
         }),
-      workspaceId,);
+      workspaceId, repo.host);
       payloads = parsePagedJson<GhPullPayload>(stdout);
     }
 
@@ -789,7 +810,7 @@ export class GhApiService {
     try {
       activityByNumber = await this.getPullRequestActivityTimes(
         workspaceId,
-        remote,
+        repo,
         payloads.map((payload) => payload.number),
         DEFAULT_CACHE_LIST_SECONDS,
       );
@@ -800,7 +821,7 @@ export class GhApiService {
       payloads
         .filter((payload) => !activityByNumber.has(payload.number))
         .map(async (payload) => {
-          const cached = await this.store.getByNumber(workspaceId, remote, payload.number);
+          const cached = await this.store.getByNumber(workspaceId, cacheRemoteKey(repo), payload.number);
           if (cached?.updatedAt) {
             activityByNumber.set(payload.number, cached.updatedAt);
           }
@@ -808,7 +829,7 @@ export class GhApiService {
     );
 
     let rows = payloads.map((payload) =>
-      mapPullToRow(workspaceId, remote, payload, activityByNumber.get(payload.number)),
+      mapPullToRow(workspaceId, repo, payload, activityByNumber.get(payload.number)),
     );
     if (filters.createdByMe && filters.search === undefined) {
       // createdByMe is a client-side filter against the authed user; the
@@ -827,29 +848,31 @@ export class GhApiService {
       });
     }
 
-    await this.store.upsertList(rows);
+    await this.store.upsertList(rows.map((row) => toStoredChangeRequestRow(row, repo)));
     return rows;
   }
 
   async getPullRequest(
     workspaceId: string,
-    remote: Remote,
+    repo: RepoRef,
     number: number,
     options: { noCache?: boolean } = {},
-  ): Promise<PullRequestRow> {
+  ): Promise<ChangeRequestRow> {
+    const remote = repo.path;
     const stdout = await this.ghApi(
       buildApiArgs(`repos/${remote}/pulls/${number}`, {
         // After a mutation (merge/approve) we must bypass gh's response cache
         // or we'd re-read the pre-merge state.
+        hostname: repo.host,
         cacheSeconds: options.noCache ? 0 : DEFAULT_CACHE_DETAIL_SECONDS,
       }),
-    workspaceId,);
+    workspaceId, repo.host);
     const payload = JSON.parse(stdout.trim()) as GhPullPayload;
     let activityAt: number | undefined;
     try {
       const activityByNumber = await this.getPullRequestActivityTimes(
         workspaceId,
-        remote,
+        repo,
         [number],
         options.noCache ? 0 : DEFAULT_CACHE_DETAIL_SECONDS,
       );
@@ -860,26 +883,28 @@ export class GhApiService {
         number,
         error,
       });
-      activityAt = (await this.store.getByNumber(workspaceId, remote, number))?.updatedAt;
+      activityAt = (await this.store.getByNumber(workspaceId, cacheRemoteKey(repo), number))?.updatedAt;
     }
-    const row = mapPullToRow(workspaceId, remote, payload, activityAt);
-    await this.store.upsertOne(row);
+    const row = mapPullToRow(workspaceId, repo, payload, activityAt);
+    await this.store.upsertOne(toStoredChangeRequestRow(row, repo));
     return row;
   }
 
   async getPullRequestFiles(
     workspaceId: string,
-    remote: Remote,
+    repo: RepoRef,
     number: number,
-  ): Promise<PullRequestFileRow[]> {
+  ): Promise<ChangeRequestFileRow[]> {
+    const remote = repo.path;
     const stdout = await this.ghApi(
       buildApiArgs(`repos/${remote}/pulls/${number}/files?per_page=${API_PAGE_SIZE}`, {
+        hostname: repo.host,
         cacheSeconds: DEFAULT_CACHE_DETAIL_SECONDS,
         paginate: true,
       }),
-    workspaceId,);
+    workspaceId, repo.host);
     const payloads = parsePagedJson<GhFilePayload>(stdout);
-    const prId = makePrId(remote, number);
+    const prId = makeChangeRequestId(repo, number);
     const files = payloads.map((p) => mapFileToRow(prId, p));
     await this.store.replaceFiles(prId, files);
     return files;
@@ -887,17 +912,19 @@ export class GhApiService {
 
   async getPullRequestCommits(
     workspaceId: string,
-    remote: Remote,
+    repo: RepoRef,
     number: number,
-  ): Promise<PullRequestCommitRow[]> {
+  ): Promise<ChangeRequestCommitRow[]> {
+    const remote = repo.path;
     const stdout = await this.ghApi(
       buildApiArgs(`repos/${remote}/pulls/${number}/commits?per_page=${API_PAGE_SIZE}`, {
+        hostname: repo.host,
         cacheSeconds: DEFAULT_CACHE_DETAIL_SECONDS,
         paginate: true,
       }),
-    workspaceId,);
+    workspaceId, repo.host);
     const payloads = parsePagedJson<GhCommitPayload>(stdout);
-    const prId = makePrId(remote, number);
+    const prId = makeChangeRequestId(repo, number);
     const commits = payloads.map((p) => mapCommitToRow(prId, p));
 
     // The PR commits list omits stats; backfill additions/deletions from the
@@ -908,9 +935,11 @@ export class GhApiService {
       try {
         const detail = await this.ghApi(
           buildApiArgs(`repos/${remote}/commits/${commit.sha}`, {
+            hostname: repo.host,
             cacheSeconds: DEFAULT_CACHE_DETAIL_SECONDS,
           }),
           workspaceId,
+          repo.host,
         );
         const payload = JSON.parse(detail.trim()) as GhCommitPayload;
         commit.additions = payload.stats?.additions ?? 0;
@@ -926,34 +955,36 @@ export class GhApiService {
 
   async getPullRequestChecks(
     workspaceId: string,
-    remote: Remote,
+    repo: RepoRef,
     number: number,
-  ): Promise<PullRequestCheckRow[]> {
+  ): Promise<ChangeRequestCheckRow[]> {
+    const remote = repo.path;
     // We need the head sha; cheapest path is to read it from the cached PR.
-    const cached = await this.store.getByNumber(workspaceId, remote, number);
+    const cached = await this.store.getByNumber(workspaceId, cacheRemoteKey(repo), number);
     let headSha = cached?.headSha;
     if (!headSha) {
-      const pr = await this.getPullRequest(workspaceId, remote, number);
+      const pr = await this.getPullRequest(workspaceId, repo, number);
       headSha = pr.headSha;
     }
 
-    const prId = makePrId(remote, number);
-    const out: PullRequestCheckRow[] = [];
+    const prId = makeChangeRequestId(repo, number);
+    const out: ChangeRequestCheckRow[] = [];
 
     // Modern check-runs endpoint.
     try {
       const stdout = await this.ghApi(
         buildApiArgs(`repos/${remote}/commits/${headSha}/check-runs?per_page=${API_PAGE_SIZE}`, {
+          hostname: repo.host,
           cacheSeconds: DEFAULT_CACHE_DETAIL_SECONDS,
         }),
-      workspaceId,);
+      workspaceId, repo.host);
       const payload = JSON.parse(stdout.trim()) as GhCheckRunsPayload;
       for (const run of payload.check_runs ?? []) {
         out.push({
           prId,
           checkName: run.name,
-          status: (run.status as PullRequestCheckRow['status']) ?? 'queued',
-          conclusion: (run.conclusion as PullRequestCheckRow['conclusion']) ?? null,
+          status: (run.status as ChangeRequestCheckRow['status']) ?? 'queued',
+          conclusion: (run.conclusion as ChangeRequestCheckRow['conclusion']) ?? null,
           detailsUrl: run.details_url ?? null,
           startedAt: run.started_at ? new Date(run.started_at).getTime() : null,
           completedAt: run.completed_at ? new Date(run.completed_at).getTime() : null,
@@ -968,16 +999,17 @@ export class GhApiService {
     try {
       const stdout = await this.ghApi(
         buildApiArgs(`repos/${remote}/commits/${headSha}/status`, {
+          hostname: repo.host,
           cacheSeconds: DEFAULT_CACHE_DETAIL_SECONDS,
         }),
-      workspaceId,);
+      workspaceId, repo.host);
       const payload = JSON.parse(stdout.trim()) as GhCommitStatusPayload;
       for (const status of payload.statuses ?? []) {
         out.push({
           prId,
           checkName: status.context,
           status: 'completed',
-          conclusion: (status.state === 'error' ? 'failure' : status.state) as PullRequestCheckRow['conclusion'],
+          conclusion: (status.state === 'error' ? 'failure' : status.state) as ChangeRequestCheckRow['conclusion'],
           detailsUrl: status.target_url ?? null,
           startedAt: null,
           completedAt: status.updated_at ? new Date(status.updated_at).getTime() : null,
@@ -994,20 +1026,22 @@ export class GhApiService {
 
   async getConversation(
     workspaceId: string,
-    remote: Remote,
+    repo: RepoRef,
     number: number,
     options: { noCache?: boolean } = {},
   ): Promise<TimelineEntry[]> {
+    const remote = repo.path;
     const entries: TimelineEntry[] = [];
     const cacheSeconds = options.noCache ? 0 : DEFAULT_CACHE_DETAIL_SECONDS;
 
     try {
       const stdout = await this.ghApi(
         buildApiArgs(`repos/${remote}/issues/${number}/comments?per_page=${API_PAGE_SIZE}`, {
+          hostname: repo.host,
           cacheSeconds,
           paginate: true,
         }),
-      workspaceId,);
+      workspaceId, repo.host);
       for (const comment of parsePagedJson<GhCommentPayload>(stdout)) {
         entries.push({
           id: `c_${comment.id}`,
@@ -1026,10 +1060,11 @@ export class GhApiService {
     try {
       const stdout = await this.ghApi(
         buildApiArgs(`repos/${remote}/pulls/${number}/reviews?per_page=${API_PAGE_SIZE}`, {
+          hostname: repo.host,
           cacheSeconds,
           paginate: true,
         }),
-      workspaceId,);
+      workspaceId, repo.host);
       for (const review of parsePagedJson<GhReviewPayload>(stdout)) {
         entries.push({
           id: `r_${review.id}`,
@@ -1052,18 +1087,21 @@ export class GhApiService {
 
   async getFileContents(
     workspaceId: string,
-    remote: Remote,
+    repo: RepoRef,
     ref: string,
     path: string,
   ): Promise<string> {
+    const remote = repo.path;
     const encoded = path.split('/').map(encodeURIComponent).join('/');
     let stdout: string;
     try {
       stdout = await this.ghApi(
         buildApiArgs(`repos/${remote}/contents/${encoded}?ref=${encodeURIComponent(ref)}`, {
+          hostname: repo.host,
           cacheSeconds: DEFAULT_CACHE_DETAIL_SECONDS,
         }),
         workspaceId,
+        repo.host,
       );
     } catch (error) {
       // For added/removed/renamed files, one side of the comparison may
@@ -1091,10 +1129,11 @@ export class GhApiService {
   // ----- Review / merge actions + access control -------------------------
 
   /** The login of the gh account Nimbalyst uses for this workspace's calls. */
-  async getViewerLogin(workspaceId: string): Promise<string | null> {
+  async getViewerLogin(workspaceId: string, repo: RepoRef): Promise<string | null> {
     const stdout = await this.ghApi(
-      buildApiArgs('user', { cacheSeconds: 300 }),
+      buildApiArgs('user', { hostname: repo.host, cacheSeconds: 300 }),
       workspaceId,
+      repo.host,
     );
     const payload = JSON.parse(stdout.trim()) as { login?: string };
     return payload.login ?? null;
@@ -1106,10 +1145,12 @@ export class GhApiService {
    * the `allow_*` flags to users with write access (null otherwise), which is
    * fine — without `push` the merge buttons are hidden regardless.
    */
-  async getRepoCapabilities(workspaceId: string, remote: Remote): Promise<RepoCapabilities> {
+  async getRepoCapabilities(workspaceId: string, repo: RepoRef): Promise<RepoCapabilities> {
+    const remote = repo.path;
     const stdout = await this.ghApi(
-      buildApiArgs(`repos/${remote}`, { cacheSeconds: DEFAULT_CACHE_LIST_SECONDS }),
+      buildApiArgs(`repos/${remote}`, { hostname: repo.host, cacheSeconds: DEFAULT_CACHE_LIST_SECONDS }),
       workspaceId,
+      repo.host,
     );
     const payload = JSON.parse(stdout.trim()) as {
       permissions?: Partial<RepoPermissions>;
@@ -1121,7 +1162,7 @@ export class GhApiService {
     const perms = payload.permissions ?? {};
     let viewerLogin: string | null = null;
     try {
-      viewerLogin = await this.getViewerLogin(workspaceId);
+      viewerLogin = await this.getViewerLogin(workspaceId, repo);
     } catch (error) {
       logger.warn('viewer login fetch failed', { error });
     }
@@ -1144,12 +1185,13 @@ export class GhApiService {
   /** Submit an APPROVE review. Fails (422) on your own PR — GitHub disallows self-approval. */
   async approvePullRequest(
     workspaceId: string,
-    remote: Remote,
+    repo: RepoRef,
     number: number,
     body?: string,
   ): Promise<void> {
+    const remote = repo.path;
     const args = [
-      'api',
+      ...ghApiPrefix(repo.host),
       '-X',
       'POST',
       `repos/${remote}/pulls/${number}/reviews`,
@@ -1163,17 +1205,18 @@ export class GhApiService {
     if (body && body.trim()) {
       args.push('-f', `body=${body}`);
     }
-    await this.ghApi(args, workspaceId);
+    await this.ghApi(args, workspaceId, repo.host);
   }
 
   async commentOnPullRequest(
     workspaceId: string,
-    remote: Remote,
+    repo: RepoRef,
     number: number,
     body: string,
   ): Promise<void> {
+    const remote = repo.path;
     const args = [
-      'api',
+      ...ghApiPrefix(repo.host),
       '-X',
       'POST',
       `repos/${remote}/issues/${number}/comments`,
@@ -1184,7 +1227,7 @@ export class GhApiService {
       '-f',
       `body=${body}`,
     ];
-    await this.ghApi(args, workspaceId);
+    await this.ghApi(args, workspaceId, repo.host);
   }
 
   /**
@@ -1194,13 +1237,14 @@ export class GhApiService {
    */
   async mergePullRequest(
     workspaceId: string,
-    remote: Remote,
+    repo: RepoRef,
     number: number,
     method: MergeMethod,
     opts: { commitTitle?: string; commitMessage?: string } = {},
   ): Promise<MergeResult> {
+    const remote = repo.path;
     const args = [
-      'api',
+      ...ghApiPrefix(repo.host),
       '-X',
       'PUT',
       `repos/${remote}/pulls/${number}/merge`,
@@ -1217,7 +1261,7 @@ export class GhApiService {
     if (opts.commitMessage && opts.commitMessage.trim()) {
       args.push('-f', `commit_message=${opts.commitMessage}`);
     }
-    const stdout = await this.ghApi(args, workspaceId);
+    const stdout = await this.ghApi(args, workspaceId, repo.host);
     const payload = JSON.parse(stdout.trim() || '{}') as {
       sha?: string;
       merged?: boolean;
@@ -1234,13 +1278,13 @@ export class GhApiService {
    */
   async getReviewThreads(
     workspaceId: string,
-    remote: Remote,
+    repo: RepoRef,
     number: number,
   ): Promise<ReviewThreadsResult> {
-    const [owner, name] = remote.split('/');
+    const [owner, name] = repo.path.split('/');
     const query = buildReviewThreadsQuery();
     const args = [
-      'api',
+      ...ghApiPrefix(repo.host),
       'graphql',
       '-f',
       `query=${query}`,
@@ -1251,7 +1295,7 @@ export class GhApiService {
       '-F',
       `number=${number}`,
     ];
-    const stdout = await this.ghApi(args, workspaceId);
+    const stdout = await this.ghApi(args, workspaceId, repo.host);
     const parsed = JSON.parse(stdout.trim() || '{}') as {
       data?: {
         repository?: {

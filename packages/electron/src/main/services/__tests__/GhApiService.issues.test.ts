@@ -14,7 +14,10 @@ vi.mock('electron-log/main', () => ({
 }));
 
 import { GhApiService } from '../GhApiService';
+import type { RepoRef } from '../../../shared/sourceHost';
 import { MAX_INITIAL_ISSUE_PAGES } from '../GhApiService.issues';
+
+const REPO: RepoRef = { provider: 'github', host: 'github.com', path: 'owner/repo' };
 
 function childReturning(stdout: string, exitCode = 0, stderr = '') {
   const child = new EventEmitter() as EventEmitter & {
@@ -99,7 +102,7 @@ describe('GhApiService GitHub issues', () => {
       { upsertList } as never,
     );
     const since = '2026-08-10T12:34:56.000Z';
-    const rows = await service.listIssues('/workspace', 'owner/repo', {
+    const rows = await service.listIssues('/workspace', REPO, {
       state: 'all',
       perPage: 2,
       since,
@@ -123,13 +126,13 @@ describe('GhApiService GitHub issues', () => {
       { upsertList } as never,
     );
 
-    await expect(service.listIssues('/workspace', 'owner/repo/extra')).rejects.toThrow(
+    await expect(service.listIssues('/workspace', { ...REPO, path: 'owner/repo/extra' })).rejects.toThrow(
       'Invalid GitHub remote',
     );
-    await expect(service.listIssues('/workspace', 'owner/..')).rejects.toThrow(
+    await expect(service.listIssues('/workspace', { ...REPO, path: 'owner/..' })).rejects.toThrow(
       'Invalid GitHub remote',
     );
-    await expect(service.getIssue('/workspace', 'owner/repo', Number.NaN)).rejects.toThrow(
+    await expect(service.getIssue('/workspace', REPO, Number.NaN)).rejects.toThrow(
       'Invalid GitHub issue number',
     );
     expect(spawnMock).not.toHaveBeenCalled();
@@ -152,13 +155,53 @@ describe('GhApiService GitHub issues', () => {
     });
     const service = new GhApiService({} as never, undefined, { upsertList } as never);
 
-    const rows = await service.listIssues('/workspace', 'owner/repo', {
+    const rows = await service.listIssues('/workspace', REPO, {
       state: 'all',
       perPage: 1,
     });
 
     expect(spawnMock).toHaveBeenCalledTimes(MAX_INITIAL_ISSUE_PAGES);
     expect(rows).toHaveLength(MAX_INITIAL_ISSUE_PAGES);
+  });
+
+  it('routes issue reads and writes to the repo host', async () => {
+    const ghe: RepoRef = { provider: 'github', host: 'ghe.corp', path: 'owner/repo' };
+    const upsertComment = vi.fn();
+    spawnMock.mockImplementation(() =>
+      childReturning(JSON.stringify({ id: 1, body: 'hi', created_at: '2026-08-01T00:00:00Z', updated_at: '2026-08-01T00:00:00Z' })),
+    );
+    const service = new GhApiService({} as never, undefined, { upsertList, upsertComment } as never);
+
+    await service.commentOnIssue('/workspace', ghe, 42, 'hi');
+
+    expect((spawnMock.mock.calls[0][1] as string[]).slice(0, 3)).toEqual(['api', '--hostname', 'ghe.corp']);
+  });
+
+  it('stores rows under the provider-qualified key but returns the repo path', async () => {
+    const ghe: RepoRef = { provider: 'github', host: 'ghe.corp', path: 'owner/repo' };
+    spawnMock.mockImplementation(() =>
+      childReturning(JSON.stringify([{
+        id: 1,
+        number: 5,
+        title: 'Issue',
+        state: 'open',
+        html_url: 'https://ghe.corp/owner/repo/issues/5',
+        labels: [],
+        assignees: [],
+        created_at: '2026-08-01T00:00:00Z',
+        updated_at: '2026-08-02T00:00:00Z',
+      }])),
+    );
+    const getPollCursor = vi.fn().mockResolvedValue(null);
+    const service = new GhApiService({} as never, undefined, { upsertList, getPollCursor } as never);
+
+    const rows = await service.listIssues('/workspace', ghe, { perPage: 100 });
+    await service.getIssuePollCursor('/workspace', ghe);
+
+    expect(rows[0].remote).toBe('owner/repo');
+    expect(upsertList.mock.calls[0][0][0].remote).toBe('github:ghe.corp:owner/repo');
+    expect(upsertList.mock.calls[0][0][0].id).toContain('github_ghe_corp_owner_repo');
+    expect(getPollCursor).toHaveBeenCalledWith('/workspace', 'github:ghe.corp:owner/repo');
   });
 
   it('does not log form or header values when issue and PR mutations fail', async () => {
@@ -168,10 +211,10 @@ describe('GhApiService GitHub issues', () => {
     const service = new GhApiService({} as never, undefined, { upsertList } as never);
 
     await expect(
-      service.commentOnIssue('/workspace', 'owner/repo', 42, issueSecret),
+      service.commentOnIssue('/workspace', REPO, 42, issueSecret),
     ).rejects.toThrow('gh api repos/owner/repo/issues/42/comments failed');
     await expect(
-      service.commentOnPullRequest('/workspace', 'owner/repo', 43, prSecret),
+      service.commentOnPullRequest('/workspace', REPO, 43, prSecret),
     ).rejects.toThrow('gh api repos/owner/repo/issues/43/comments failed');
 
     const logged = JSON.stringify(loggerWarn.mock.calls);

@@ -30,6 +30,7 @@ import {
 import { omitModelsField } from '@nimbalyst/runtime/ai/server/utils/modelConfigUtils';
 import { planWorkstreamStatePrune } from './workstreamStatePrune';
 import type { WorktreeDefaultBaseSetting } from '../services/worktreeBaseBranch';
+import type { ProviderId } from '../../shared/sourceHost';
 import type { OpenCodeModelCatalogCache } from '@nimbalyst/runtime/ai/server';
 
 // Theme can be a built-in theme or an extension theme ID (format: "extensionId:themeId")
@@ -724,6 +725,9 @@ export interface WorkspaceState {
   // Default base for new worktrees created without an explicit base (#1958).
   // Unset means 'remote-default'. See services/worktreeBaseBranch.ts.
   worktreeDefaultBase?: WorktreeDefaultBaseSetting;
+  // Source-host (GitHub/GitLab) override for this project. 'none' disables
+  // source-host integration; apiHost is stored trimmed and lowercased.
+  sourceHostOverride?: { provider: ProviderId | 'none'; apiHost?: string };
   // Privileged extension capability grants scoped to this workspace.
   // Global-scope grants live on AppStoreSchema.extensionPermissionGrantsGlobal.
   // See packages/electron/src/main/extensions/permissionGrantStore.ts for the
@@ -1792,6 +1796,27 @@ export function setWorktreeDefaultBase(workspacePath: string, setting: WorktreeD
         : { mode: setting.mode };
     } else {
       delete workspace.worktreeDefaultBase;
+    }
+  });
+}
+
+export function getSourceHostOverride(workspacePath: string): { provider: ProviderId | 'none'; apiHost?: string } | undefined {
+  return getWorkspaceState(workspacePath).sourceHostOverride;
+}
+
+/** Replaces the whole override; `null` clears it. `apiHost` is trimmed and lowercased; empty is dropped. */
+export function setSourceHostOverride(
+  workspacePath: string,
+  value: { provider: ProviderId | 'none'; apiHost?: string } | null,
+): void {
+  updateWorkspaceState(workspacePath, workspace => {
+    if (value) {
+      const apiHost = value.apiHost?.trim().toLowerCase();
+      workspace.sourceHostOverride = apiHost
+        ? { provider: value.provider, apiHost }
+        : { provider: value.provider };
+    } else {
+      delete workspace.sourceHostOverride;
     }
   });
 }

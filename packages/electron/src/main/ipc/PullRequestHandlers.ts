@@ -2,14 +2,17 @@
  * PullRequestHandlers - IPC handlers for the integrated PR review panel.
  *
  * Covers:
- *   * `gh` CLI status probes (`pr:gh-status`, `pr:gh-refresh-status`)
- *   * Git remote detection (`pr:detect-remote`)
+ *   * CLI status probes (`pr:cli-status`, `pr:cli-refresh-status`, `pr:gh-status`, `pr:gh-refresh-status`)
+ *   * Source-host resolution (`pr:detect-remote`, `source-host:resolve`,
+ *     `source-host:get-override`, `source-host:set-override`)
  *   * PR cache reads + GitHub fetches via `gh api`:
  *     `pr:list`, `pr:get`, `pr:files`, `pr:file-contents`,
  *     `pr:commits`, `pr:checks`, `pr:conversation`, `pr:refresh`
  *
- * All GitHub authentication is delegated to the `gh` CLI; Nimbalyst never
- * holds a GitHub token.
+ * Every handler that reads or writes a change request takes a `RepoRef`,
+ * validated with `assertRepoRef`, and calls the repo's provider through the
+ * registry. Authentication stays inside the provider's CLI; Nimbalyst never
+ * holds a token.
  */
 
 import { BrowserWindow } from 'electron';
@@ -18,14 +21,19 @@ import { createGit } from '../services/gitClient';
 import log from 'electron-log/main';
 import { safeHandle, safeOn } from '../utils/ipcRegistry';
 import { ghCliDetector, type GhCliStatus } from '../services/GhCliDetector';
+import { glabCliDetector } from '../services/GlabCliDetector';
 import {
   type ListFilters,
   type TimelineEntry,
   type MergeMethod,
   type ReviewThreadsResult,
 } from '../services/GhApiService';
-import { computePrPermissions, type PrPermissions } from '../services/prPermissions';
-import { GitStatusService } from '../services/GitStatusService';
+import {
+  computePrPermissions,
+  mergeableStateOf,
+  viewerCanMergeOf,
+  type PrPermissions,
+} from '../services/prPermissions';
 import { GitWorktreeService } from '../services/GitWorktreeService';
 import { createWorktreeStore, type Worktree } from '../services/WorktreeStore';
 import { gitOperationLock } from '../services/GitOperationLock';
@@ -37,13 +45,24 @@ import {
   setPrReviewDefaultGhAccount,
   getPrReviewGhAccountOverride,
   savePrReviewGhAccountOverride,
+  getSourceHostOverride,
+  setSourceHostOverride,
 } from '../utils/store';
 import {
-  getGithubApiService as getService,
   getGithubPollScheduler as getScheduler,
   getGithubPullRequestsStore as getStore,
+  getProviderRegistry,
   stopGithubPollScheduler,
 } from '../services/GithubServices';
+import { assertRepoRef, isProviderId, isValidSourceHost } from '../services/sourceHost/assertRepoRef';
+import type { SourceHostProvider } from '../services/sourceHost/SourceHostProvider';
+import { cacheRemoteKey } from '../services/sourceHost/cacheKeys';
+import {
+  changeWebUrl,
+  type ProviderId,
+  type RepoRef,
+  type SourceHostResolution,
+} from '../../shared/sourceHost';
 import { applyPrMergeToTrackers } from '../services/PrTrackerLifecycle';
 import {
   getGithubPrOverlayService,
@@ -52,16 +71,15 @@ import {
 } from '../services/GithubPrOverlayService';
 import { findPrReviewSessionIds } from '../services/prReviewSessionRecovery';
 import type {
-  PullRequestRow,
-  PullRequestFileRow,
-  PullRequestCommitRow,
-  PullRequestCheckRow,
+  ChangeRequestRow,
+  ChangeRequestFileRow,
+  ChangeRequestCommitRow,
+  ChangeRequestCheckRow,
 } from '../services/PullRequestsStore';
-import { errorResponse, ghErrorResponse, type IPCResponse } from './githubIpcErrors';
+import { errorResponse, sourceHostErrorResponse, type IPCResponse } from './githubIpcErrors';
 
 const logger = log.scope('PullRequestHandlers');
 
-const gitStatusService = new GitStatusService();
 const gitWorktreeService = new GitWorktreeService();
 
 /** Broadcast that a workspace's worktree list changed (e.g. a PR worktree was created). */
@@ -83,20 +101,85 @@ function emitPrListUpdated(workspacePath: string, remote: string): void {
 }
 
 
-/** Resolve the PR's web URL from cache, falling back to a constructed github.com URL. */
-function resolvePrUrl(cached: PullRequestRow | null, remote: string, number: number): string {
-  const raw = cached?.raw as { html_url?: unknown } | undefined;
-  if (raw && typeof raw.html_url === 'string') return raw.html_url;
-  return `https://github.com/${remote}/pull/${number}`;
+/** Resolve the PR's web URL from cache, falling back to one built from the repo. */
+function resolvePrUrl(cached: ChangeRequestRow | null, repo: RepoRef, number: number): string {
+  return changeWebUrl(cached?.raw, repo, number);
+}
+
+function providerFor(repo: RepoRef): SourceHostProvider {
+  return getProviderRegistry().getProvider(repo.provider);
+}
+
+/**
+ * CLI install/auth status for a provider on a host. GitHub reuses the cached
+ * `gh` status and, for any host other than github.com, asks `gh` whether it is
+ * logged in there; the github.com user is dropped because it may not be the
+ * account on that host. GitLab reports `glab` status for the host.
+ */
+async function getCliStatus(provider: ProviderId, host: string): Promise<GhCliStatus> {
+  if (provider === 'gitlab') {
+    return glabCliDetector.getStatus(host);
+  }
+  const status = await ghCliDetector.getStatus();
+  if (host.toLowerCase() === 'github.com' || !status.installed) {
+    return status;
+  }
+  const authed = await ghCliDetector.isAuthedForHost(host);
+  return { installed: status.installed, version: status.version, authed, host };
+}
+
+type SourceHostOverride = { provider: ProviderId | 'none'; apiHost?: string };
+
+function assertSourceHostOverride(value: unknown): asserts value is SourceHostOverride | null {
+  if (value === null) return;
+  const override = value as Partial<SourceHostOverride> | undefined;
+  const valid =
+    typeof override === 'object' &&
+    (override.provider === 'none' || isProviderId(override.provider)) &&
+    (override.apiHost === undefined || override.apiHost === '' || isValidSourceHost(override.apiHost.trim()));
+  if (!valid) {
+    throw new Error(`Invalid source-host override: ${JSON.stringify(value)}`);
+  }
 }
 
 export function registerPullRequestHandlers(): void {
   // ----- gh CLI status -----------------------------------------
 
+  safeHandle(
+    'pr:cli-status',
+    async (_event, provider: unknown, host: unknown): Promise<IPCResponse<GhCliStatus>> => {
+      try {
+        if (!isProviderId(provider) || !isValidSourceHost(host)) {
+          throw new Error(`Invalid provider or host: ${String(provider)} ${String(host)}`);
+        }
+        return { success: true, data: await getCliStatus(provider, host) };
+      } catch (error: unknown) {
+        logger.error('pr:cli-status failed', error);
+        return errorResponse(error);
+      }
+    },
+  );
+
+  safeHandle(
+    'pr:cli-refresh-status',
+    async (_event, provider: unknown, host: unknown): Promise<IPCResponse<GhCliStatus>> => {
+      try {
+        if (!isProviderId(provider) || !isValidSourceHost(host)) {
+          throw new Error(`Invalid provider or host: ${String(provider)} ${String(host)}`);
+        }
+        if (provider === 'gitlab') glabCliDetector.clearCache(host);
+        else ghCliDetector.clearCache();
+        return { success: true, data: await getCliStatus(provider, host) };
+      } catch (error: unknown) {
+        logger.error('pr:cli-refresh-status failed', error);
+        return errorResponse(error);
+      }
+    },
+  );
+
   safeHandle('pr:gh-status', async (): Promise<IPCResponse<GhCliStatus>> => {
     try {
-      const status = await ghCliDetector.getStatus();
-      return { success: true, data: status };
+      return { success: true, data: await getCliStatus('github', 'github.com') };
     } catch (error: unknown) {
       logger.error('pr:gh-status failed', error);
       return errorResponse(error);
@@ -186,22 +269,74 @@ export function registerPullRequestHandlers(): void {
     },
   );
 
-  // ----- Remote detection --------------------------------------
+  // ----- Source-host resolution ------------------------------
 
   safeHandle(
     'pr:detect-remote',
-    async (
-      _event,
-      workspacePath: string,
-    ): Promise<IPCResponse<{ remote: string; host: string } | null>> => {
+    async (_event, workspacePath: string): Promise<IPCResponse<SourceHostResolution>> => {
       if (!workspacePath) {
         return { success: false, error: 'workspacePath required' };
       }
       try {
-        const result = await gitStatusService.parseGitHubRemote(workspacePath);
-        return { success: true, data: result };
+        // Never probes: unresolved hosts spawn nothing until the panel opens.
+        return { success: true, data: await getProviderRegistry().resolve(workspacePath) };
       } catch (error: unknown) {
         logger.error('pr:detect-remote failed', error);
+        return errorResponse(error);
+      }
+    },
+  );
+
+  safeHandle(
+    'source-host:resolve',
+    async (
+      _event,
+      workspacePath: string,
+      opts?: { probe?: boolean; refresh?: boolean },
+    ): Promise<IPCResponse<SourceHostResolution>> => {
+      if (!workspacePath) {
+        return { success: false, error: 'workspacePath required' };
+      }
+      try {
+        const data = await getProviderRegistry().resolve(workspacePath, {
+          probe: opts?.probe === true,
+          refresh: opts?.refresh === true,
+        });
+        return { success: true, data };
+      } catch (error: unknown) {
+        logger.error('source-host:resolve failed', error);
+        return errorResponse(error);
+      }
+    },
+  );
+
+  safeHandle(
+    'source-host:get-override',
+    async (_event, workspacePath: string): Promise<IPCResponse<SourceHostOverride | null>> => {
+      if (!workspacePath) {
+        return { success: false, error: 'workspacePath required' };
+      }
+      try {
+        return { success: true, data: getSourceHostOverride(workspacePath) ?? null };
+      } catch (error: unknown) {
+        logger.error('source-host:get-override failed', error);
+        return errorResponse(error);
+      }
+    },
+  );
+
+  safeHandle(
+    'source-host:set-override',
+    async (_event, workspacePath: string, value: unknown): Promise<IPCResponse<{ ok: boolean }>> => {
+      if (!workspacePath) {
+        return { success: false, error: 'workspacePath required' };
+      }
+      try {
+        assertSourceHostOverride(value);
+        setSourceHostOverride(workspacePath, value);
+        return { success: true, data: { ok: true } };
+      } catch (error: unknown) {
+        logger.error('source-host:set-override failed', error);
         return errorResponse(error);
       }
     },
@@ -214,18 +349,19 @@ export function registerPullRequestHandlers(): void {
     async (
       _event,
       workspaceId: string,
-      remote: string,
+      repo: RepoRef,
       filters: ListFilters = {},
-    ): Promise<IPCResponse<PullRequestRow[]>> => {
-      if (!workspaceId || !remote) {
-        return { success: false, error: 'workspaceId and remote required' };
+    ): Promise<IPCResponse<ChangeRequestRow[]>> => {
+      if (!workspaceId) {
+        return { success: false, error: 'workspaceId and repo required' };
       }
       try {
-        const rows = await getService().listPullRequests(workspaceId, remote, filters);
+        assertRepoRef(repo);
+        const rows = await providerFor(repo).listPullRequests(workspaceId, repo, filters);
         return { success: true, data: rows };
       } catch (error: unknown) {
-        logger.error('pr:list failed', { remote, error });
-        return ghErrorResponse(error);
+        logger.error('pr:list failed', { repo, error });
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -235,18 +371,19 @@ export function registerPullRequestHandlers(): void {
     async (
       _event,
       workspaceId: string,
-      remote: string,
+      repo: RepoRef,
       number: number,
-    ): Promise<IPCResponse<PullRequestRow>> => {
-      if (!workspaceId || !remote || !number) {
-        return { success: false, error: 'workspaceId, remote, number required' };
+    ): Promise<IPCResponse<ChangeRequestRow>> => {
+      if (!workspaceId || !number) {
+        return { success: false, error: 'workspaceId, repo, number required' };
       }
       try {
-        const row = await getService().getPullRequest(workspaceId, remote, number);
+        assertRepoRef(repo);
+        const row = await providerFor(repo).getPullRequest(workspaceId, repo, number);
         return { success: true, data: row };
       } catch (error: unknown) {
-        logger.error('pr:get failed', { remote, number, error });
-        return ghErrorResponse(error);
+        logger.error('pr:get failed', { repo, number, error });
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -256,18 +393,19 @@ export function registerPullRequestHandlers(): void {
     async (
       _event,
       workspaceId: string,
-      remote: string,
+      repo: RepoRef,
       number: number,
-    ): Promise<IPCResponse<PullRequestFileRow[]>> => {
-      if (!workspaceId || !remote || !number) {
-        return { success: false, error: 'workspaceId, remote, number required' };
+    ): Promise<IPCResponse<ChangeRequestFileRow[]>> => {
+      if (!workspaceId || !number) {
+        return { success: false, error: 'workspaceId, repo, number required' };
       }
       try {
-        const files = await getService().getPullRequestFiles(workspaceId, remote, number);
+        assertRepoRef(repo);
+        const files = await providerFor(repo).getPullRequestFiles(workspaceId, repo, number);
         return { success: true, data: files };
       } catch (error: unknown) {
-        logger.error('pr:files failed', { remote, number, error });
-        return ghErrorResponse(error);
+        logger.error('pr:files failed', { repo, number, error });
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -277,19 +415,20 @@ export function registerPullRequestHandlers(): void {
     async (
       _event,
       workspaceId: string,
-      remote: string,
+      repo: RepoRef,
       ref: string,
       path: string,
     ): Promise<IPCResponse<{ content: string }>> => {
-      if (!workspaceId || !remote || !ref || !path) {
-        return { success: false, error: 'workspaceId, remote, ref, path required' };
+      if (!workspaceId || !ref || !path) {
+        return { success: false, error: 'workspaceId, repo, ref, path required' };
       }
       try {
-        const content = await getService().getFileContents(workspaceId, remote, ref, path);
+        assertRepoRef(repo);
+        const content = await providerFor(repo).getFileContents(workspaceId, repo, ref, path);
         return { success: true, data: { content } };
       } catch (error: unknown) {
-        logger.error('pr:file-contents failed', { remote, ref, path, error });
-        return ghErrorResponse(error);
+        logger.error('pr:file-contents failed', { repo, ref, path, error });
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -299,18 +438,19 @@ export function registerPullRequestHandlers(): void {
     async (
       _event,
       workspaceId: string,
-      remote: string,
+      repo: RepoRef,
       number: number,
-    ): Promise<IPCResponse<PullRequestCommitRow[]>> => {
-      if (!workspaceId || !remote || !number) {
-        return { success: false, error: 'workspaceId, remote, number required' };
+    ): Promise<IPCResponse<ChangeRequestCommitRow[]>> => {
+      if (!workspaceId || !number) {
+        return { success: false, error: 'workspaceId, repo, number required' };
       }
       try {
-        const commits = await getService().getPullRequestCommits(workspaceId, remote, number);
+        assertRepoRef(repo);
+        const commits = await providerFor(repo).getPullRequestCommits(workspaceId, repo, number);
         return { success: true, data: commits };
       } catch (error: unknown) {
-        logger.error('pr:commits failed', { remote, number, error });
-        return ghErrorResponse(error);
+        logger.error('pr:commits failed', { repo, number, error });
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -320,18 +460,19 @@ export function registerPullRequestHandlers(): void {
     async (
       _event,
       workspaceId: string,
-      remote: string,
+      repo: RepoRef,
       number: number,
-    ): Promise<IPCResponse<PullRequestCheckRow[]>> => {
-      if (!workspaceId || !remote || !number) {
-        return { success: false, error: 'workspaceId, remote, number required' };
+    ): Promise<IPCResponse<ChangeRequestCheckRow[]>> => {
+      if (!workspaceId || !number) {
+        return { success: false, error: 'workspaceId, repo, number required' };
       }
       try {
-        const checks = await getService().getPullRequestChecks(workspaceId, remote, number);
+        assertRepoRef(repo);
+        const checks = await providerFor(repo).getPullRequestChecks(workspaceId, repo, number);
         return { success: true, data: checks };
       } catch (error: unknown) {
-        logger.error('pr:checks failed', { remote, number, error });
-        return ghErrorResponse(error);
+        logger.error('pr:checks failed', { repo, number, error });
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -341,19 +482,20 @@ export function registerPullRequestHandlers(): void {
     async (
       _event,
       workspaceId: string,
-      remote: string,
+      repo: RepoRef,
       number: number,
       noCache = false,
     ): Promise<IPCResponse<TimelineEntry[]>> => {
-      if (!workspaceId || !remote || !number) {
-        return { success: false, error: 'workspaceId, remote, number required' };
+      if (!workspaceId || !number) {
+        return { success: false, error: 'workspaceId, repo, number required' };
       }
       try {
-        const timeline = await getService().getConversation(workspaceId, remote, number, { noCache });
+        assertRepoRef(repo);
+        const timeline = await providerFor(repo).getConversation(workspaceId, repo, number, { noCache });
         return { success: true, data: timeline };
       } catch (error: unknown) {
-        logger.error('pr:conversation failed', { remote, number, error });
-        return ghErrorResponse(error);
+        logger.error('pr:conversation failed', { repo, number, error });
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -363,18 +505,19 @@ export function registerPullRequestHandlers(): void {
     async (
       _event,
       workspaceId: string,
-      remote: string,
+      repo: RepoRef,
       number: number,
     ): Promise<IPCResponse<ReviewThreadsResult>> => {
-      if (!workspaceId || !remote || !number) {
-        return { success: false, error: 'workspaceId, remote, number required' };
+      if (!workspaceId || !number) {
+        return { success: false, error: 'workspaceId, repo, number required' };
       }
       try {
-        const data = await getService().getReviewThreads(workspaceId, remote, number);
+        assertRepoRef(repo);
+        const data = await providerFor(repo).getReviewThreads(workspaceId, repo, number);
         return { success: true, data };
       } catch (error: unknown) {
-        logger.error('pr:review-threads failed', { remote, number, error });
-        return ghErrorResponse(error);
+        logger.error('pr:review-threads failed', { repo, number, error });
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -384,23 +527,24 @@ export function registerPullRequestHandlers(): void {
     async (
       _event,
       workspaceId: string,
-      remote: string,
+      repo: RepoRef,
       number?: number,
     ): Promise<IPCResponse<{ fetchedAt: number }>> => {
-      if (!workspaceId || !remote) {
-        return { success: false, error: 'workspaceId and remote required' };
+      if (!workspaceId) {
+        return { success: false, error: 'workspaceId and repo required' };
       }
       try {
-        const service = getService();
+        assertRepoRef(repo);
+        const service = providerFor(repo);
         if (number) {
-          await service.getPullRequest(workspaceId, remote, number);
+          await service.getPullRequest(workspaceId, repo, number);
         } else {
-          await service.listPullRequests(workspaceId, remote, { state: 'open' });
+          await service.listPullRequests(workspaceId, repo, { state: 'open' });
         }
         return { success: true, data: { fetchedAt: Date.now() } };
       } catch (error: unknown) {
-        logger.error('pr:refresh failed', { remote, number, error });
-        return ghErrorResponse(error);
+        logger.error('pr:refresh failed', { repo, number, error });
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -412,24 +556,23 @@ export function registerPullRequestHandlers(): void {
     async (
       _event,
       workspaceId: string,
-      remote: string,
+      repo: RepoRef,
       number: number,
     ): Promise<IPCResponse<PrPermissions>> => {
-      if (!workspaceId || !remote || !number) {
-        return { success: false, error: 'workspaceId, remote, number required' };
+      if (!workspaceId || !number) {
+        return { success: false, error: 'workspaceId, repo, number required' };
       }
       try {
-        const service = getService();
-        const caps = await service.getRepoCapabilities(workspaceId, remote);
+        assertRepoRef(repo);
+        const service = providerFor(repo);
+        const caps = await service.getRepoCapabilities(workspaceId, repo);
 
         // Read PR state from cache; fall back to a fetch if not cached yet.
-        let pr = await getStore().getByNumber(workspaceId, remote, number);
+        let pr = await getStore().getByNumber(workspaceId, cacheRemoteKey(repo), number);
         if (!pr) {
-          pr = await service.getPullRequest(workspaceId, remote, number);
+          pr = await service.getPullRequest(workspaceId, repo, number);
         }
-        const raw = pr.raw as { mergeable_state?: unknown } | undefined;
-        const mergeableState =
-          raw && typeof raw.mergeable_state === 'string' ? raw.mergeable_state : null;
+        const mergeableState = mergeableStateOf(pr.raw);
         const mergeable =
           pr.mergeable === 'mergeable' ? true : pr.mergeable === 'conflicting' ? false : null;
 
@@ -439,11 +582,12 @@ export function registerPullRequestHandlers(): void {
           authorLogin: pr.authorLogin,
           mergeable,
           mergeableState,
+          viewerCanMerge: viewerCanMergeOf(repo.provider, pr.raw),
         });
         return { success: true, data };
       } catch (error: unknown) {
-        logger.error('pr:permissions failed', { remote, number, error });
-        return ghErrorResponse(error);
+        logger.error('pr:permissions failed', { repo, number, error });
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -453,24 +597,25 @@ export function registerPullRequestHandlers(): void {
     async (
       _event,
       workspaceId: string,
-      remote: string,
+      repo: RepoRef,
       number: number,
       body?: string,
     ): Promise<IPCResponse<{ ok: boolean }>> => {
-      if (!workspaceId || !remote || !number) {
-        return { success: false, error: 'workspaceId, remote, number required' };
+      if (!workspaceId || !number) {
+        return { success: false, error: 'workspaceId, repo, number required' };
       }
       try {
-        const service = getService();
-        await service.approvePullRequest(workspaceId, remote, number, body);
+        assertRepoRef(repo);
+        const service = providerFor(repo);
+        await service.approvePullRequest(workspaceId, repo, number, body);
         // Refresh detail (cache-bypass) so the new review shows up; surface to
         // other windows.
-        await service.getPullRequest(workspaceId, remote, number, { noCache: true });
-        emitPrListUpdated(workspaceId, remote);
+        await service.getPullRequest(workspaceId, repo, number, { noCache: true });
+        emitPrListUpdated(workspaceId, repo.path);
         return { success: true, data: { ok: true } };
       } catch (error: unknown) {
-        logger.error('pr:approve failed', { remote, number, error });
-        return ghErrorResponse(error);
+        logger.error('pr:approve failed', { repo, number, error });
+        return sourceHostErrorResponse(error, { action: 'mutation', path: repo?.path ?? '' });
       }
     },
   );
@@ -480,21 +625,22 @@ export function registerPullRequestHandlers(): void {
     async (
       _event,
       workspaceId: string,
-      remote: string,
+      repo: RepoRef,
       number: number,
       body: string,
     ): Promise<IPCResponse<{ ok: boolean }>> => {
-      if (!workspaceId || !remote || !number || !body?.trim()) {
-        return { success: false, error: 'workspaceId, remote, number, body required' };
+      if (!workspaceId || !number || !body?.trim()) {
+        return { success: false, error: 'workspaceId, repo, number, body required' };
       }
       try {
-        const service = getService();
-        await service.commentOnPullRequest(workspaceId, remote, number, body.trim());
-        emitPrListUpdated(workspaceId, remote);
+        assertRepoRef(repo);
+        const service = providerFor(repo);
+        await service.commentOnPullRequest(workspaceId, repo, number, body.trim());
+        emitPrListUpdated(workspaceId, repo.path);
         return { success: true, data: { ok: true } };
       } catch (error: unknown) {
-        logger.error('pr:comment failed', { remote, number, error });
-        return ghErrorResponse(error);
+        logger.error('pr:comment failed', { repo, number, error });
+        return sourceHostErrorResponse(error, { action: 'mutation', path: repo?.path ?? '' });
       }
     },
   );
@@ -504,36 +650,37 @@ export function registerPullRequestHandlers(): void {
     async (
       _event,
       workspaceId: string,
-      remote: string,
+      repo: RepoRef,
       number: number,
       method: MergeMethod,
       commitTitle?: string,
       commitMessage?: string,
     ): Promise<IPCResponse<{ merged: boolean; sha: string | null }>> => {
-      if (!workspaceId || !remote || !number || !method) {
-        return { success: false, error: 'workspaceId, remote, number, method required' };
+      if (!workspaceId || !number || !method) {
+        return { success: false, error: 'workspaceId, repo, number, method required' };
       }
       try {
-        const service = getService();
-        const result = await service.mergePullRequest(workspaceId, remote, number, method, {
+        assertRepoRef(repo);
+        const service = providerFor(repo);
+        const result = await service.mergePullRequest(workspaceId, repo, number, method, {
           commitTitle,
           commitMessage,
         });
         // Re-fetch (cache-bypass) so the PR flips to merged in the cache + UI.
-        await service.getPullRequest(workspaceId, remote, number, { noCache: true });
-        emitPrListUpdated(workspaceId, remote);
+        await service.getPullRequest(workspaceId, repo, number, { noCache: true });
+        emitPrListUpdated(workspaceId, repo.path);
         if (result.merged) {
           // Tracker lifecycle: prMergedStatus-role transition / merge comment
           // on referencing items. Best-effort — a tracker failure must not
           // turn a successful merge into an error.
-          applyPrMergeToTrackers(workspaceId, remote, number).catch((err) => {
-            logger.error('pr:merge tracker lifecycle failed', { remote, number, error: err });
+          applyPrMergeToTrackers(workspaceId, repo.path, number).catch((err) => {
+            logger.error('pr:merge tracker lifecycle failed', { repo, number, error: err });
           });
         }
         return { success: true, data: { merged: result.merged, sha: result.sha } };
       } catch (error: unknown) {
-        logger.error('pr:merge failed', { remote, number, method, error });
-        return ghErrorResponse(error);
+        logger.error('pr:merge failed', { repo, number, method, error });
+        return sourceHostErrorResponse(error, { action: 'mutation', path: repo?.path ?? '' });
       }
     },
   );
@@ -545,22 +692,24 @@ export function registerPullRequestHandlers(): void {
     async (
       _event,
       workspacePath: string,
-      remote: string,
+      repo: RepoRef,
       number: number,
     ): Promise<IPCResponse<Worktree>> => {
-      if (!workspacePath || !remote || !number) {
-        return { success: false, error: 'workspacePath, remote, number required' };
+      if (!workspacePath || !number) {
+        return { success: false, error: 'workspacePath, repo, number required' };
       }
       try {
+        assertRepoRef(repo);
         const db = getDatabase();
         if (!db) {
           throw new Error('Database not initialized');
         }
         const worktreeStore = createWorktreeStore(db);
+        const provider = providerFor(repo);
 
         // Idempotent: reuse an existing worktree bound to this PR if its dir
         // still exists on disk.
-        const existing = await worktreeStore.findByPullRequest(workspacePath, remote, number);
+        const existing = await worktreeStore.findByPullRequest(workspacePath, repo.path, number);
         if (existing && fs.existsSync(existing.path)) {
           logger.info('Reusing existing PR worktree', { id: existing.id, number });
           return { success: true, data: existing };
@@ -580,7 +729,7 @@ export function registerPullRequestHandlers(): void {
               candidate = `pr-${number}-${suffix}`;
               suffix += 1;
             }
-            await git.fetch('origin', `pull/${number}/head:${candidate}`);
+            await git.fetch('origin', provider.fetchChangeRefspec(number, candidate));
             return candidate;
           },
         );
@@ -597,11 +746,12 @@ export function registerPullRequestHandlers(): void {
         });
 
         // Link the worktree to the PR for idempotency + future badge display.
-        const cached = await getStore().getByNumber(workspacePath, remote, number);
-        const prUrl = resolvePrUrl(cached, remote, number);
+        const cached = await getStore().getByNumber(workspacePath, cacheRemoteKey(repo), number);
+        const prUrl = resolvePrUrl(cached, repo, number);
         await worktreeStore.linkPullRequest(worktree.id, {
           prNumber: number,
-          prRemote: remote,
+          // Persisted worktree linkage, not a cache: the renderer matches prRemote against repo.path.
+          prRemote: repo.path,
           prUrl,
         });
 
@@ -610,8 +760,8 @@ export function registerPullRequestHandlers(): void {
         const linked = await worktreeStore.get(worktree.id);
         return { success: true, data: linked ?? worktree };
       } catch (error: unknown) {
-        logger.error('pr:open-worktree failed', { remote, number, error });
-        return errorResponse(error);
+        logger.error('pr:open-worktree failed', { repo, number, error });
+        return sourceHostErrorResponse(error);
       }
     },
   );
@@ -624,16 +774,17 @@ export function registerPullRequestHandlers(): void {
       _event,
       workspacePath: string,
       workspaceId: string,
-      remote: string,
+      repo: RepoRef,
     ): Promise<IPCResponse<{ started: boolean }>> => {
-      if (!workspacePath || !workspaceId || !remote) {
-        return { success: false, error: 'workspacePath, workspaceId, remote required' };
+      if (!workspacePath || !workspaceId) {
+        return { success: false, error: 'workspacePath, workspaceId, repo required' };
       }
       try {
-        getScheduler().start(workspacePath, workspaceId, remote);
+        assertRepoRef(repo);
+        getScheduler().start(workspacePath, workspaceId, repo);
         return { success: true, data: { started: true } };
       } catch (error: unknown) {
-        logger.error('pr:start-polling failed', { workspacePath, remote, error });
+        logger.error('pr:start-polling failed', { workspacePath, repo, error });
         return errorResponse(error);
       }
     },
@@ -696,18 +847,19 @@ export function registerPullRequestHandlers(): void {
     async (
       _event,
       workspacePath: string,
-      remote: string,
+      repo: RepoRef,
       number: number,
     ): Promise<IPCResponse<string[]>> => {
-      if (!workspacePath || !remote || !number) {
-        return { success: false, error: 'workspacePath, remote, number required' };
+      if (!workspacePath || !number) {
+        return { success: false, error: 'workspacePath, repo, number required' };
       }
       try {
+        assertRepoRef(repo);
         const db = getDatabase();
-        const ids = await findPrReviewSessionIds(db, db.getEngine(), workspacePath, remote.toLowerCase(), number);
+        const ids = await findPrReviewSessionIds(db, db.getEngine(), workspacePath, repo.path.toLowerCase(), number);
         return { success: true, data: ids };
       } catch (error: unknown) {
-        logger.error('pr:find-review-sessions failed', { workspacePath, remote, number, error });
+        logger.error('pr:find-review-sessions failed', { workspacePath, repo, number, error });
         return errorResponse(error);
       }
     },

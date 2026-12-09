@@ -13,8 +13,9 @@ import { globalRegistry } from '@nimbalyst/runtime/plugins/TrackerPlugin/models'
 import { getFieldDefForRole } from '@nimbalyst/runtime/plugins/TrackerPlugin/trackerRecordAccessors';
 import {
   getGithubIssueService,
-  type GithubIssueRow,
+  type HostedIssueRow,
 } from '../../../services/RendererGithubIssueService';
+import type { RepoRef } from '../../../../shared/sourceHost';
 import { issueHtmlUrl } from './issueFormat';
 import {
   ISSUE_OVERLAY_TYPE,
@@ -28,19 +29,19 @@ import { useIssueTrackerReferences } from './useIssueTrackerContext';
 /** Fallback only for a workspace whose schema copy predates the status field. */
 const FALLBACK_DEFAULT_STATUS = 'needs-triage';
 
-export function issueOverlaySeed(remote: string, issue: GithubIssueRow): IssueOverlaySeed {
+export function issueOverlaySeed(repo: RepoRef, issue: HostedIssueRow): IssueOverlaySeed {
   return {
-    issueUrl: issueHtmlUrl(issue, remote),
+    issueUrl: issueHtmlUrl(issue, repo),
     issueNumber: issue.number,
     title: issue.title,
     author: issue.authorLogin,
-    repo: remote,
+    repo: repo.path,
   };
 }
 
 export type IssueOverlayWrite = (
   action: IssueOverlayAction,
-  issue: GithubIssueRow,
+  issue: HostedIssueRow,
   updates?: Record<string, unknown>,
 ) => Promise<string | null>;
 
@@ -49,13 +50,13 @@ export type IssueOverlayWrite = (
  * if this is the first one. Resolves to the overlay's item id, or null when
  * nothing was written and none exists.
  */
-export function useIssueOverlayWrite(workspacePath: string, remote: string | null): IssueOverlayWrite {
-  const references = useIssueTrackerReferences(remote);
+export function useIssueOverlayWrite(workspacePath: string, repo: RepoRef | null): IssueOverlayWrite {
+  const references = useIssueTrackerReferences(repo?.path ?? null);
 
   return useCallback(
     async (action, issue, updates = {}) => {
-      if (!remote) return null;
-      const seed = issueOverlaySeed(remote, issue);
+      if (!repo) return null;
+      const seed = issueOverlaySeed(repo, issue);
       const candidates = references.get(issue.number) ?? [];
       const plan = planIssueOverlayWrite({
         action,
@@ -101,6 +102,6 @@ export function useIssueOverlayWrite(workspacePath: string, remote: string | nul
         return null;
       }
     },
-    [workspacePath, remote, references],
+    [workspacePath, repo, references],
   );
 }

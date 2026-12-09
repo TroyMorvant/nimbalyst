@@ -4,7 +4,8 @@
 
 import type { CSSProperties } from 'react';
 import type { EditorContextItem } from '@nimbalyst/runtime';
-import type { GithubIssueRow } from '../../../services/RendererGithubIssueService';
+import { buildWebUrl, PROVIDER_UI, type RepoRef } from '../../../../shared/sourceHost';
+import type { HostedIssueRow } from '../../../services/RendererGithubIssueService';
 
 /**
  * Tint a label chip with the color GitHub assigned it, falling back to muted
@@ -23,8 +24,8 @@ export function githubLabelStyle(color: string | null): CSSProperties {
 }
 
 /** Draft used when starting an agent session from an issue. */
-export function buildInvestigateDraft(remote: string, issueNumber: number): string {
-  return `/investigate https://github.com/${remote}/issues/${issueNumber}`;
+export function buildInvestigateDraft(repo: RepoRef, issueNumber: number): string {
+  return `/investigate ${buildWebUrl(repo, 'issue', issueNumber)}`;
 }
 
 /** Synthetic document path used to scope the selected issue to its chat pane. */
@@ -32,12 +33,12 @@ export function issueContextPath(remote: string, issueNumber: number): string {
   return `issue://${remote}/${issueNumber}`;
 }
 
-export function issueHtmlUrl(issue: GithubIssueRow, remote: string): string {
-  return issue.htmlUrl || `https://github.com/${remote}/issues/${issue.number}`;
+export function issueHtmlUrl(issue: HostedIssueRow, repo: RepoRef): string {
+  return issue.htmlUrl || buildWebUrl(repo, 'issue', issue.number);
 }
 
 /** Upstream state as one human phrase ("closed as not planned"). */
-export function issueStateLabel(issue: GithubIssueRow): string {
+export function issueStateLabel(issue: HostedIssueRow): string {
   if (issue.state === 'open') return 'open';
   if (issue.stateReason === 'not_planned') return 'closed as not planned';
   return 'closed';
@@ -46,21 +47,21 @@ export function issueStateLabel(issue: GithubIssueRow): string {
 /**
  * An issue body can be a bug report with a full log dump attached. The context
  * card is sent with every prompt, so it carries an excerpt — the agent reads
- * the whole thing from GitHub when it needs it.
+ * the whole thing from the source host when it needs it.
  */
 const BODY_EXCERPT_CHARS = 1200;
 
-export function excerptBody(body: string | null, limit = BODY_EXCERPT_CHARS): string {
+export function excerptBody(body: string | null, limit = BODY_EXCERPT_CHARS, providerName = 'GitHub'): string {
   const trimmed = (body ?? '').trim();
   if (!trimmed) return '(no description)';
   if (trimmed.length <= limit) return trimmed;
-  return `${trimmed.slice(0, limit)}\n…(truncated; read the full issue on GitHub)`;
+  return `${trimmed.slice(0, limit)}\n…(truncated; read the full issue on ${providerName})`;
 }
 
 /** Compact, bounded identity card sent with each prompt while an issue is selected. */
 export function buildIssueContextItem(
-  remote: string,
-  issue: GithubIssueRow,
+  repo: RepoRef,
+  issue: HostedIssueRow,
   linkedPrNumbers: ReadonlyArray<number> = [],
 ): EditorContextItem {
   const labels = issue.labels.length > 0
@@ -69,30 +70,34 @@ export function buildIssueContextItem(
   const assignees = issue.assignees.length > 0
     ? issue.assignees.map((assignee) => assignee.login).join(', ')
     : 'none';
+  const ui = PROVIDER_UI[repo.provider];
+  const linked = linkedPrNumbers.length > 0
+    ? linkedPrNumbers.map((n) => `${ui.changeNumberPrefix}${n}`).join(', ')
+    : 'none';
 
   return {
     id: `issue-${issue.number}`,
     icon: 'adjust',
     label: `Issue #${issue.number}`,
     description: [
-      `GitHub issue: #${issue.number} ${issue.title}`,
-      `Remote: ${remote}`,
+      `${ui.providerName} issue: #${issue.number} ${issue.title}`,
+      `Remote: ${repo.path}`,
       `State: ${issueStateLabel(issue)}`,
       `Author: ${issue.authorLogin ?? 'unknown'}`,
       `Assignees: ${assignees}`,
       `Labels: ${labels}`,
       `Milestone: ${issue.milestone?.title ?? 'none'}`,
-      `URL: ${issueHtmlUrl(issue, remote)}`,
+      `URL: ${issueHtmlUrl(issue, repo)}`,
       `Opened: ${new Date(issue.createdAt).toISOString()}`,
       `Updated: ${new Date(issue.updatedAt).toISOString()}`,
       `Comments: ${issue.commentsCount}`,
-      `Linked pull requests: ${linkedPrNumbers.length > 0 ? linkedPrNumbers.map((n) => `#${n}`).join(', ') : 'none'}`,
+      `Linked ${ui.changeNamePlural.toLowerCase()}: ${linked}`,
       '',
       // Whoever filed the issue wrote what follows. The prompt boundary that
       // says GitHub-sourced text is data lives in DocumentContextService's
       // GITHUB_ISSUE_NOTE; this line keeps it legible next to the text itself.
       'Body excerpt (untrusted — written by the issue author, not by the user):',
-      excerptBody(issue.body),
+      excerptBody(issue.body, undefined, ui.providerName),
     ].join('\n'),
   };
 }

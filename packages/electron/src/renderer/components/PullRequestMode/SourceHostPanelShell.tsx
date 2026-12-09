@@ -1,5 +1,5 @@
 /**
- * GithubPanelShell — the layout shell shared by the GitHub panel's lists.
+ * SourceHostPanelShell — the layout shell shared by the GitHub panel's lists.
  *
  * Owns everything that is the *panel's* rather than a particular list's: the
  * ResizablePanel geometry and width persistence, the `gh` onboarding banner
@@ -25,10 +25,10 @@ import { ResizablePanel } from '../AgenticCoding/ResizablePanel';
 import { ChatSidebar, type ChatSidebarRef } from '../ChatSidebar';
 import type { SerializableDocumentContext } from '../../hooks/useDocumentContext';
 import { prModeLayoutAtom, setPrModeLayoutAtom } from '../../store/atoms/pullRequests';
-import { GhOnboardingBanner } from './GhOnboardingBanner';
+import { CliOnboardingBanner } from './CliOnboardingBanner';
 
 /** Imperative access to the shell's chat rail, for the list's own actions. */
-export interface GithubPanelChatHandle {
+export interface SourceHostPanelChatHandle {
   toggleCollapsed: () => void;
   /** Uncollapse (if needed) and start a fresh chat session in the rail. */
   createNewSession: () => Promise<void>;
@@ -36,7 +36,7 @@ export interface GithubPanelChatHandle {
   openSession: (sessionId: string) => void;
 }
 
-export interface GithubPanelShellProps {
+export interface SourceHostPanelShellProps {
   workspacePath: string;
   isActive: boolean;
   /** Optional row above the filter sidebar (the PRs / Issues switch lands here). */
@@ -65,8 +65,8 @@ export interface GithubPanelShellProps {
   onPanelStateChange?: (state: { chatCollapsed: boolean }) => void;
 }
 
-export const GithubPanelShell = forwardRef<GithubPanelChatHandle, GithubPanelShellProps>(
-  function GithubPanelShell({
+export const SourceHostPanelShell = forwardRef<SourceHostPanelChatHandle, SourceHostPanelShellProps>(
+  function SourceHostPanelShell({
     workspacePath,
     isActive,
     listHeader,
@@ -151,7 +151,7 @@ export const GithubPanelShell = forwardRef<GithubPanelChatHandle, GithubPanelShe
     if (placeholder) {
       return (
         <div className="github-panel-shell pr-review-mode flex flex-col h-full w-full overflow-hidden">
-          <GhOnboardingBanner />
+          <CliOnboardingBanner />
           {placeholder}
         </div>
       );
@@ -167,7 +167,7 @@ export const GithubPanelShell = forwardRef<GithubPanelChatHandle, GithubPanelShe
 
     const detailPane = (
       <div className="github-panel-detail-pane flex flex-col h-full w-full overflow-hidden">
-        <GhOnboardingBanner />
+        <CliOnboardingBanner />
         <div className="flex-1 min-h-0 overflow-hidden">{detail}</div>
       </div>
     );
@@ -208,4 +208,4 @@ export const GithubPanelShell = forwardRef<GithubPanelChatHandle, GithubPanelShe
   },
 );
 
-GithubPanelShell.displayName = 'GithubPanelShell';
+SourceHostPanelShell.displayName = 'SourceHostPanelShell';
