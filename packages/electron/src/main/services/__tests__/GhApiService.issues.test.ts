@@ -177,6 +177,33 @@ describe('GhApiService GitHub issues', () => {
     expect((spawnMock.mock.calls[0][1] as string[]).slice(0, 3)).toEqual(['api', '--hostname', 'ghe.corp']);
   });
 
+  it('stores rows under the provider-qualified key but returns the repo path', async () => {
+    const ghe: RepoRef = { provider: 'github', host: 'ghe.corp', path: 'owner/repo' };
+    spawnMock.mockImplementation(() =>
+      childReturning(JSON.stringify([{
+        id: 1,
+        number: 5,
+        title: 'Issue',
+        state: 'open',
+        html_url: 'https://ghe.corp/owner/repo/issues/5',
+        labels: [],
+        assignees: [],
+        created_at: '2026-08-01T00:00:00Z',
+        updated_at: '2026-08-02T00:00:00Z',
+      }])),
+    );
+    const getPollCursor = vi.fn().mockResolvedValue(null);
+    const service = new GhApiService({} as never, undefined, { upsertList, getPollCursor } as never);
+
+    const rows = await service.listIssues('/workspace', ghe, { perPage: 100 });
+    await service.getIssuePollCursor('/workspace', ghe);
+
+    expect(rows[0].remote).toBe('owner/repo');
+    expect(upsertList.mock.calls[0][0][0].remote).toBe('github:ghe.corp:owner/repo');
+    expect(upsertList.mock.calls[0][0][0].id).toContain('github_ghe_corp_owner_repo');
+    expect(getPollCursor).toHaveBeenCalledWith('/workspace', 'github:ghe.corp:owner/repo');
+  });
+
   it('does not log form or header values when issue and PR mutations fail', async () => {
     const issueSecret = 'confidential issue comment';
     const prSecret = 'confidential PR comment';

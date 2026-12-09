@@ -14,6 +14,7 @@ import {
 } from "../services/GithubServices";
 import { assertRepoRef } from "../services/sourceHost/assertRepoRef";
 import type { SourceHostProvider } from "../services/sourceHost/SourceHostProvider";
+import { cacheRemoteKey } from "../services/sourceHost/cacheKeys";
 import type { RepoRef } from "../../shared/sourceHost";
 import {
   getGithubIssueAdoptionService,
@@ -69,11 +70,13 @@ export function registerGithubIssueHandlers(): void {
       try {
         validateRoute(workspacePath, repo);
         if (filters.state) assertGithubIssueState(filters.state);
-        const rows = await getGithubIssuesStore().list(
+        const stored = await getGithubIssuesStore().list(
           workspacePath,
-          repo.path,
+          cacheRemoteKey(repo),
           filters
         );
+        // The store column holds the provider-qualified key; callers see the repo path.
+        const rows = stored.map((row) => ({ ...row, remote: repo.path }));
         return { success: true, data: rows };
       } catch (error) {
         logger.error("issue:list failed", { workspacePath, repo, error });

@@ -50,6 +50,7 @@ import {
 } from '../services/GithubServices';
 import { assertRepoRef, isProviderId, isValidSourceHost } from '../services/sourceHost/assertRepoRef';
 import type { SourceHostProvider } from '../services/sourceHost/SourceHostProvider';
+import { cacheRemoteKey } from '../services/sourceHost/cacheKeys';
 import {
   buildWebUrl,
   type ProviderId,
@@ -547,7 +548,7 @@ export function registerPullRequestHandlers(): void {
         const caps = await service.getRepoCapabilities(workspaceId, repo);
 
         // Read PR state from cache; fall back to a fetch if not cached yet.
-        let pr = await getStore().getByNumber(workspaceId, repo.path, number);
+        let pr = await getStore().getByNumber(workspaceId, cacheRemoteKey(repo), number);
         if (!pr) {
           pr = await service.getPullRequest(workspaceId, repo, number);
         }
@@ -689,7 +690,7 @@ export function registerPullRequestHandlers(): void {
 
         // Idempotent: reuse an existing worktree bound to this PR if its dir
         // still exists on disk.
-        const existing = await worktreeStore.findByPullRequest(workspacePath, repo.path, number);
+        const existing = await worktreeStore.findByPullRequest(workspacePath, cacheRemoteKey(repo), number);
         if (existing && fs.existsSync(existing.path)) {
           logger.info('Reusing existing PR worktree', { id: existing.id, number });
           return { success: true, data: existing };
@@ -726,11 +727,11 @@ export function registerPullRequestHandlers(): void {
         });
 
         // Link the worktree to the PR for idempotency + future badge display.
-        const cached = await getStore().getByNumber(workspacePath, repo.path, number);
+        const cached = await getStore().getByNumber(workspacePath, cacheRemoteKey(repo), number);
         const prUrl = resolvePrUrl(cached, repo, number);
         await worktreeStore.linkPullRequest(worktree.id, {
           prNumber: number,
-          prRemote: repo.path,
+          prRemote: cacheRemoteKey(repo),
           prUrl,
         });
 

@@ -18,6 +18,7 @@ import { StringDecoder } from 'string_decoder';
 import log from 'electron-log/main';
 import type { ProviderId, RepoRef } from '../../shared/sourceHost';
 import type { SourceHostProvider } from './sourceHost/SourceHostProvider';
+import { cacheRemoteKey, makeChangeRequestId } from './sourceHost/cacheKeys';
 import type {
   ChangeRequestRow,
   ChangeRequestFileRow,
@@ -437,7 +438,7 @@ function mapPullToRow(
   const labels = (payload.labels ?? []).map((l) => l.name);
   const now = Date.now();
   return {
-    id: makePrId(repo, payload.number),
+    id: makeChangeRequestId(repo, payload.number),
     workspaceId,
     remote: repo.path,
     number: payload.number,
@@ -503,18 +504,6 @@ function mapCommitToRow(prId: string, payload: GhCommitPayload): ChangeRequestCo
     additions: payload.stats?.additions ?? 0,
     deletions: payload.stats?.deletions ?? 0,
   };
-}
-
-/**
- * github.com ids keep their original `pr_<owner>_<repo>_<n>` shape so rows cached
- * before host routing stay addressable; any other host is prefixed so two hosts
- * with the same project path never share a cached PR.
- */
-function makePrId(repo: RepoRef, number: number): string {
-  const ownerRepo = repo.path.replace('/', '_');
-  return repo.host === 'github.com'
-    ? `pr_${ownerRepo}_${number}`
-    : `pr_${repo.host}_${ownerRepo}_${number}`;
 }
 
 // Cap per-commit stat fetches so a giant PR doesn't spawn hundreds of `gh`
@@ -832,7 +821,7 @@ export class GhApiService implements SourceHostProvider {
       payloads
         .filter((payload) => !activityByNumber.has(payload.number))
         .map(async (payload) => {
-          const cached = await this.store.getByNumber(workspaceId, remote, payload.number);
+          const cached = await this.store.getByNumber(workspaceId, cacheRemoteKey(repo), payload.number);
           if (cached?.updatedAt) {
             activityByNumber.set(payload.number, cached.updatedAt);
           }
@@ -859,7 +848,7 @@ export class GhApiService implements SourceHostProvider {
       });
     }
 
-    await this.store.upsertList(rows);
+    await this.store.upsertList(rows.map((row) => ({ ...row, remote: cacheRemoteKey(repo) })));
     return rows;
   }
 
@@ -894,10 +883,10 @@ export class GhApiService implements SourceHostProvider {
         number,
         error,
       });
-      activityAt = (await this.store.getByNumber(workspaceId, remote, number))?.updatedAt;
+      activityAt = (await this.store.getByNumber(workspaceId, cacheRemoteKey(repo), number))?.updatedAt;
     }
     const row = mapPullToRow(workspaceId, repo, payload, activityAt);
-    await this.store.upsertOne(row);
+    await this.store.upsertOne({ ...row, remote: cacheRemoteKey(repo) });
     return row;
   }
 
@@ -915,7 +904,7 @@ export class GhApiService implements SourceHostProvider {
       }),
     workspaceId, repo.host);
     const payloads = parsePagedJson<GhFilePayload>(stdout);
-    const prId = makePrId(repo, number);
+    const prId = makeChangeRequestId(repo, number);
     const files = payloads.map((p) => mapFileToRow(prId, p));
     await this.store.replaceFiles(prId, files);
     return files;
@@ -935,7 +924,7 @@ export class GhApiService implements SourceHostProvider {
       }),
     workspaceId, repo.host);
     const payloads = parsePagedJson<GhCommitPayload>(stdout);
-    const prId = makePrId(repo, number);
+    const prId = makeChangeRequestId(repo, number);
     const commits = payloads.map((p) => mapCommitToRow(prId, p));
 
     // The PR commits list omits stats; backfill additions/deletions from the
@@ -971,14 +960,14 @@ export class GhApiService implements SourceHostProvider {
   ): Promise<ChangeRequestCheckRow[]> {
     const remote = repo.path;
     // We need the head sha; cheapest path is to read it from the cached PR.
-    const cached = await this.store.getByNumber(workspaceId, remote, number);
+    const cached = await this.store.getByNumber(workspaceId, cacheRemoteKey(repo), number);
     let headSha = cached?.headSha;
     if (!headSha) {
       const pr = await this.getPullRequest(workspaceId, repo, number);
       headSha = pr.headSha;
     }
 
-    const prId = makePrId(repo, number);
+    const prId = makeChangeRequestId(repo, number);
     const out: ChangeRequestCheckRow[] = [];
 
     // Modern check-runs endpoint.

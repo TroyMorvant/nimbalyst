@@ -110,9 +110,10 @@ User picked (1) because the aim includes upstreaming.
 
 ### Data model
 
+- Decision: provider-qualified cache keys replace the `provider`/`host` columns and the migration described below. The cache tables are regenerable caches and `github_issues` has an inline `UNIQUE(workspace_id, remote, number)` that would need a table rebuild on SQLite and PGLite; storing `remote` as `cacheRemoteKey(repo)` (the bare path for github.com, `<provider>:<host>:<path>` otherwise) gives the same isolation with no migration. Rows handed to callers keep `remote: repo.path`. The superseded plan was:
 - Add `provider` (default `'github'`) and `host` (default `'github.com'`) columns to `pull_requests`, `github_issues`, their poll-state table, and the worktree PR linkage (`pr_provider`, `pr_host`). Backfill defaults, so existing rows remain valid. Uniqueness becomes `(workspace_id, provider, host, remote, number)`; PR row id includes provider and host for new rows.
 - Table names are **not** renamed in this work (both SQLite and PGLite would need rename migrations for no user-visible gain); TypeScript names become neutral (`ChangeRequestRow`, `HostedIssueRow`, ...) over the existing tables.
-- One new migration in both SQLite and PGLite.
+- ~~One new migration in both SQLite and PGLite.~~ Not needed, see the decision above.
 
 ### IPC and renderer
 

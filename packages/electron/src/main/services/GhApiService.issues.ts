@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import log from 'electron-log/main';
 import { buildWebUrl, type RepoRef } from '../../shared/sourceHost';
+import { cacheRemoteKey, hostedIssueCacheId } from './sourceHost/cacheKeys';
 import type {
   HostedIssueCommentRow,
   HostedIssueEventRow,
@@ -81,6 +82,11 @@ export function githubIssueCacheId(workspacePath: string, remote: string, number
   return `issue_${workspaceKey}_${remote.replace(/[^A-Za-z0-9_-]/g, '_')}_${number}`;
 }
 
+/** Rows handed to callers keep `remote: repo.path`; the store column holds the provider-qualified key. */
+function toStoredRow(repo: RepoRef, row: HostedIssueRow): HostedIssueRow {
+  return { ...row, remote: cacheRemoteKey(repo) };
+}
+
 function rawWithoutBody<T extends { body?: unknown }>(payload: T): Omit<T, 'body'> {
   const { body: _body, ...raw } = payload;
   return raw;
@@ -120,7 +126,7 @@ function mapIssue(workspacePath: string, repo: RepoRef, payload: GhIssuePayload)
         }
       : null;
   return {
-    id: githubIssueCacheId(workspacePath, remote, payload.number),
+    id: hostedIssueCacheId(workspacePath, repo, payload.number),
     workspacePath,
     remote,
     number: payload.number,
@@ -225,7 +231,7 @@ export function createGhIssueApi(dependencies: GhIssueApiDependencies) {
         }
       }
       const rows = payloads.map((payload) => mapIssue(workspacePath, repo, payload));
-      await dependencies.store.upsertList(rows);
+      await dependencies.store.upsertList(rows.map((row) => toStoredRow(repo, row)));
       return rows;
     },
 
@@ -241,7 +247,7 @@ export function createGhIssueApi(dependencies: GhIssueApiDependencies) {
         throw new Error(`GitHub issue ${remote}#${number} not found`);
       }
       const row = mapIssue(workspacePath, repo, payload);
-      await dependencies.store.upsertOne(row);
+      await dependencies.store.upsertOne(toStoredRow(repo, row));
       return row;
     },
 
@@ -260,7 +266,7 @@ export function createGhIssueApi(dependencies: GhIssueApiDependencies) {
         workspacePath,
         repo.host,
       );
-      const issue = githubIssueCacheId(workspacePath, remote, number);
+      const issue = hostedIssueCacheId(workspacePath, repo, number);
       const rows = parsePagedJson<GhCommentPayload>(stdout).map((payload) =>
         mapComment(issue, payload),
       );
@@ -283,7 +289,7 @@ export function createGhIssueApi(dependencies: GhIssueApiDependencies) {
         workspacePath,
         repo.host,
       );
-      const issue = githubIssueCacheId(workspacePath, remote, number);
+      const issue = hostedIssueCacheId(workspacePath, repo, number);
       const fetchedAt = Date.now();
       const rows = parsePagedJson<GhEventPayload>(stdout).map((payload, index) => ({
         issueId: issue,
@@ -326,7 +332,7 @@ export function createGhIssueApi(dependencies: GhIssueApiDependencies) {
         repo.host,
       );
       const row = mapComment(
-        githubIssueCacheId(workspacePath, remote, number),
+        hostedIssueCacheId(workspacePath, repo, number),
         JSON.parse(stdout.trim()) as GhCommentPayload,
       );
       await dependencies.store.upsertComment(row);
@@ -358,21 +364,21 @@ export function createGhIssueApi(dependencies: GhIssueApiDependencies) {
         repo.host,
       );
       const row = mapIssue(workspacePath, repo, JSON.parse(stdout.trim()) as GhIssuePayload);
-      await dependencies.store.upsertOne(row);
+      await dependencies.store.upsertOne(toStoredRow(repo, row));
       return row;
     },
 
     async getPollCursor(workspacePath: string, repo: RepoRef): Promise<number | null> {
-      const remote = validate(workspacePath, repo);
-      return dependencies.store.getPollCursor(workspacePath, remote);
+      validate(workspacePath, repo);
+      return dependencies.store.getPollCursor(workspacePath, cacheRemoteKey(repo));
     },
 
     async setPollCursor(workspacePath: string, repo: RepoRef, cursor: number): Promise<void> {
-      const remote = validate(workspacePath, repo);
+      validate(workspacePath, repo);
       if (!Number.isFinite(cursor) || cursor < 0) {
         throw new Error(`Invalid GitHub issue poll cursor: ${String(cursor)}`);
       }
-      await dependencies.store.setPollCursor(workspacePath, remote, cursor);
+      await dependencies.store.setPollCursor(workspacePath, cacheRemoteKey(repo), cursor);
     },
   };
 }

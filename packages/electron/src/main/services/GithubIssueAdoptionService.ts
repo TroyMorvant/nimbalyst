@@ -17,6 +17,7 @@ import {
 } from "./tracker/TrackerImportService";
 import { getGithubIssuesStore, getProviderRegistry } from "./GithubServices";
 import type { RepoRef } from "../../shared/sourceHost";
+import { cacheRemoteKey } from "./sourceHost/cacheKeys";
 import {
   assertGithubIssueNumber,
   assertGithubRemote,
@@ -191,7 +192,7 @@ const defaultDependencies: GithubIssueAdoptionDependencies = {
   loadIssueMetadata: async (workspacePath, repo, number) => {
     const cached = await getGithubIssuesStore().getByNumber(
       workspacePath,
-      repo.path,
+      cacheRemoteKey(repo),
       number
     );
     const issue =

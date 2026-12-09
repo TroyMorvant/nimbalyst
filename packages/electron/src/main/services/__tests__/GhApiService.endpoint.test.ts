@@ -88,7 +88,7 @@ describe('GhApiService host routing', () => {
     await service.getPullRequestFiles('/workspace', GITHUB_REPO, 7);
     await service.getPullRequestFiles('/workspace', GHE_REPO, 7);
 
-    expect(replaceFiles.mock.calls.map(([prId]) => prId)).toEqual(['pr_o_r_7', 'pr_ghe.corp_o_r_7']);
+    expect(replaceFiles.mock.calls.map(([prId]) => prId)).toEqual(['pr_o_r_7', 'pr_github_ghe.corp_o_r_7']);
   });
 
   it('resolves a pinned account token per host', async () => {
