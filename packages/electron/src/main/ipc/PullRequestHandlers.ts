@@ -198,8 +198,11 @@ export function registerPullRequestHandlers(): void {
         return { success: false, error: 'workspacePath required' };
       }
       try {
-        const result = await gitStatusService.parseGitHubRemote(workspacePath);
-        return { success: true, data: result };
+        const result = await gitStatusService.detectSourceRemote(workspacePath);
+        return {
+          success: true,
+          data: result ? { remote: result.path, host: result.host } : null,
+        };
       } catch (error: unknown) {
         logger.error('pr:detect-remote failed', error);
         return errorResponse(error);

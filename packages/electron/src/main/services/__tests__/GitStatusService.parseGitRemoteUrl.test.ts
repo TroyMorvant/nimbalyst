@@ -30,43 +30,68 @@ describe('parseGitRemoteUrl', () => {
   it('parses SSH shorthand', () => {
     expect(parseGitRemoteUrl('git@github.com:nimbalyst/nimbalyst.git')).toEqual({
       host: 'github.com',
-      remote: 'nimbalyst/nimbalyst',
+      path: 'nimbalyst/nimbalyst',
     });
   });
 
   it('parses SSH shorthand without the .git suffix', () => {
     expect(parseGitRemoteUrl('git@github.com:owner/repo')).toEqual({
       host: 'github.com',
-      remote: 'owner/repo',
+      path: 'owner/repo',
     });
   });
 
   it('parses ssh:// URLs', () => {
     expect(parseGitRemoteUrl('ssh://git@github.com/owner/repo.git')).toEqual({
       host: 'github.com',
-      remote: 'owner/repo',
+      path: 'owner/repo',
     });
   });
 
   it('parses https URLs with and without .git', () => {
     expect(parseGitRemoteUrl('https://github.com/owner/repo.git')).toEqual({
       host: 'github.com',
-      remote: 'owner/repo',
+      path: 'owner/repo',
     });
     expect(parseGitRemoteUrl('https://github.com/owner/repo')).toEqual({
       host: 'github.com',
-      remote: 'owner/repo',
+      path: 'owner/repo',
     });
   });
 
   it('parses GitHub Enterprise hosts (SSH + HTTPS)', () => {
     expect(parseGitRemoteUrl('git@ghe.example.com:team/app.git')).toEqual({
       host: 'ghe.example.com',
-      remote: 'team/app',
+      path: 'team/app',
     });
     expect(parseGitRemoteUrl('https://ghe.example.com/team/app.git')).toEqual({
       host: 'ghe.example.com',
-      remote: 'team/app',
+      path: 'team/app',
+    });
+  });
+
+  it('keeps every path segment for GitLab subgroups', () => {
+    expect(parseGitRemoteUrl('git@gitlab.com:group/sub/project.git')).toEqual({
+      host: 'gitlab.com',
+      path: 'group/sub/project',
+    });
+    expect(parseGitRemoteUrl('https://gitlab.example.com/a/b/c/d')).toEqual({
+      host: 'gitlab.example.com',
+      path: 'a/b/c/d',
+    });
+  });
+
+  it('drops the port from ssh:// URLs', () => {
+    expect(parseGitRemoteUrl('ssh://git@host.example:2222/o/r.git')).toEqual({
+      host: 'host.example',
+      path: 'o/r',
+    });
+  });
+
+  it('lowercases the host, strips userinfo, and preserves path case', () => {
+    expect(parseGitRemoteUrl('https://user:tok@GitHub.com/Owner/Repo.git')).toEqual({
+      host: 'github.com',
+      path: 'Owner/Repo',
     });
   });
 
@@ -76,7 +101,7 @@ describe('parseGitRemoteUrl', () => {
   });
 });
 
-describe('GitStatusService.parseGitHubRemote', () => {
+describe('GitStatusService.detectSourceRemote', () => {
   it('prefers the remote selected by gh over the tracking remote and origin', async () => {
     const repo = createRepository();
     git(repo, 'remote', 'add', 'origin', 'https://github.com/contributor/project.git');
@@ -86,9 +111,9 @@ describe('GitStatusService.parseGitHubRemote', () => {
     git(repo, 'config', 'branch.main.remote', 'review');
     git(repo, 'config', 'remote.upstream.gh-resolved', 'base');
 
-    await expect(new GitStatusService().parseGitHubRemote(repo)).resolves.toEqual({
+    await expect(new GitStatusService().detectSourceRemote(repo)).resolves.toEqual({
       host: 'github.com',
-      remote: 'maintainer/project',
+      path: 'maintainer/project',
     });
   });
 
@@ -99,9 +124,9 @@ describe('GitStatusService.parseGitHubRemote', () => {
     git(repo, 'symbolic-ref', 'HEAD', 'refs/heads/feature');
     git(repo, 'config', 'branch.feature.remote', 'upstream');
 
-    await expect(new GitStatusService().parseGitHubRemote(repo)).resolves.toEqual({
+    await expect(new GitStatusService().detectSourceRemote(repo)).resolves.toEqual({
       host: 'github.com',
-      remote: 'maintainer/project',
+      path: 'maintainer/project',
     });
   });
 
@@ -109,9 +134,9 @@ describe('GitStatusService.parseGitHubRemote', () => {
     const repo = createRepository();
     git(repo, 'remote', 'add', 'origin', 'git@github.com:contributor/project.git');
 
-    await expect(new GitStatusService().parseGitHubRemote(repo)).resolves.toEqual({
+    await expect(new GitStatusService().detectSourceRemote(repo)).resolves.toEqual({
       host: 'github.com',
-      remote: 'contributor/project',
+      path: 'contributor/project',
     });
   });
 });
